@@ -1,0 +1,6 @@
+{
+  "summary":  "Implementation plan for standardizing the production toolkit (@/toolkit-extended) and developer playground (@/toolkit-extended/labs). Separates production header variants (Decoupled, Unified, Tab-First) as pure React components from the live switcher gadgets in labs, sets DecoupledDesktopHeader as AppFrame default, exposes headless PluginManager in production, and isolates developer hotkeys into registerLabCommands().",
+  "updatedAt":  "2026-10-01T10:40:53.158325625Z",
+  "requestFeedback":  true,
+  "userFacing":  true
+}
