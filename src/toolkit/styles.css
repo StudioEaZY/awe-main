@@ -1,0 +1,100 @@
+/**
+ * AWE Leaf Transition & Spatial Fluidity Styles
+ * Zoning-Agnostic fluid docking, resizing, and dragging animations.
+ */
+
+:root {
+  --awe-transition-duration: 220ms;
+  --awe-transition-easing: cubic-bezier(0.16, 1, 0.3, 1); /* Desktop spring-decel curve */
+  --awe-dock-scale: 0.98;
+  --awe-enter-opacity: 0.88;
+}
+
+/* ==========================================================================
+   1. BASE LEAF CONTAINER TRANSITIONS
+   ========================================================================== */
+
+/* The fundamental building block of any zoning layout (core, standard, window) */
+.awe-leaf {
+  transition: 
+    flex-grow var(--awe-transition-duration) var(--awe-transition-easing),
+    flex-basis var(--awe-transition-duration) var(--awe-transition-easing),
+    width var(--awe-transition-duration) var(--awe-transition-easing),
+    height var(--awe-transition-duration) var(--awe-transition-easing),
+    max-width var(--awe-transition-duration) var(--awe-transition-easing),
+    max-height var(--awe-transition-duration) var(--awe-transition-easing),
+    min-width var(--awe-transition-duration) var(--awe-transition-easing),
+    min-height var(--awe-transition-duration) var(--awe-transition-easing),
+    transform var(--awe-transition-duration) var(--awe-transition-easing),
+    opacity var(--awe-transition-duration) var(--awe-transition-easing),
+    box-shadow 180ms ease-out;
+  will-change: flex-grow, flex-basis, width, height, transform;
+}
+
+/* ==========================================================================
+   2. INSTANT REAL-TIME INTERACTION OVERRIDES (Zero Drag/Resize Cursor Lag)
+   ========================================================================== */
+
+/* When actively dragging or resizing, transitions MUST be killed for 1:1 mouse fidelity */
+[data-awe-resizing="true"] .awe-leaf,
+[data-awe-dragging="true"] .awe-leaf,
+.awe-resizing .awe-leaf,
+.awe-dragging .awe-leaf,
+.awe-leaf.awe-leaf-no-transition,
+.awe-no-transitions .awe-leaf,
+[data-awe-animated="false"] .awe-leaf {
+  transition: none !important;
+  will-change: auto;
+}
+
+/* ==========================================================================
+   3. FLUID DOCKING & UNDOCKING KEYFRAME ANIMATIONS
+   ========================================================================== */
+
+.awe-leaf-entering,
+.awe-leaf-docking {
+  animation: awe-leaf-dock-in var(--awe-transition-duration) var(--awe-transition-easing) forwards;
+}
+
+@keyframes awe-leaf-dock-in {
+  0% {
+    opacity: var(--awe-enter-opacity);
+    transform: scale(var(--awe-dock-scale));
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.awe-leaf-exiting,
+.awe-leaf-undocking {
+  animation: awe-leaf-undock-out calc(var(--awe-transition-duration) * 0.75) ease-in forwards;
+}
+
+@keyframes awe-leaf-undock-out {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(var(--awe-dock-scale));
+  }
+}
+
+/* ==========================================================================
+   4. ACCESSIBILITY: REDUCED MOTION PREFERENCE
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  .awe-leaf,
+  .awe-leaf-entering,
+  .awe-leaf-docking,
+  .awe-leaf-exiting,
+  .awe-leaf-undocking {
+    transition: none !important;
+    animation: none !important;
+    will-change: auto !important;
+  }
+}

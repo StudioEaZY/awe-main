@@ -1,0 +1,73 @@
+import { CommandDef } from '../../toolkit/CommandRegistry';
+
+/**
+ * Demo Raster Digital Painting & Retouching Tools
+ * Color picker, paint brush, raster eraser, paint bucket, clone stamp.
+ */
+export const DEMO_RASTER_TOOLS: CommandDef[] = [
+  {
+    id: 'demo.tool.raster.color-picker',
+    aliases: ['tool:color-picker', 'tool:eyedropper'],
+    name: 'Color Picker Tool',
+    information: 'Sample colors directly from canvas layers',
+    shortcut: 'I',
+    restrictTo: 'raster',
+    activeContext: 'raster',
+    plugin: 'Demo Tools',
+    section: 'Raster Tools',
+    type: 'Tool',
+    icon: 'pipette',
+  },
+  {
+    id: 'demo.tool.raster.brush',
+    aliases: ['tool:brush'],
+    name: 'Paint Brush Tool',
+    information: 'Digital raster brush painting engine',
+    shortcut: 'B',
+    restrictTo: 'raster',
+    activeContext: 'raster',
+    plugin: 'Demo Tools',
+    section: 'Raster Tools',
+    type: 'Tool',
+    icon: 'brush',
+  },
+  {
+    id: 'demo.tool.raster.eraser',
+    aliases: ['tool:eraser'],
+    name: 'Raster Eraser',
+    information: 'Erase pixel layers with soft feathering',
+    shortcut: 'E',
+    restrictTo: 'raster',
+    activeContext: 'raster',
+    plugin: 'Demo Tools',
+    section: 'Raster Tools',
+    type: 'Tool',
+    icon: 'eraser',
+  },
+  {
+    id: 'demo.tool.raster.bucket',
+    aliases: ['tool:paint-bucket', 'tool:bucket'],
+    name: 'Flood Fill Bucket',
+    information: 'Flood fill contiguous pixel regions',
+    shortcut: 'G',
+    restrictTo: 'raster',
+    activeContext: 'raster',
+    plugin: 'Demo Tools',
+    section: 'Raster Tools',
+    type: 'Tool',
+    icon: 'droplet',
+  },
+  {
+    id: 'demo.tool.raster.clone',
+    aliases: ['tool:clone-stamp'],
+    name: 'Clone Stamp Tool',
+    information: 'Sample and replicate pixel textures across layers',
+    shortcut: 'S',
+    restrictTo: 'raster',
+    activeContext: 'raster',
+    plugin: 'Demo Tools',
+    section: 'Raster Tools',
+    type: 'Tool',
+    icon: 'copy',
+  },
+];

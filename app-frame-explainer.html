@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AWE App-Frame Deep Dive & Interactive Explainer</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            neutral: {
+              850: '#1e1e1e',
+              900: '#141414',
+              950: '#0c0c0c',
+            },
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap');
+    body { font-family: 'Inter', sans-serif; }
+    code, pre, .font-mono { font-family: 'JetBrains Mono', monospace; }
+    .pulse-border {
+      animation: pulseBorder 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+    @keyframes pulseBorder {
+      0%, 100% { border-color: rgba(56, 189, 248, 0.4); box-shadow: 0 0 15px rgba(56, 189, 248, 0.2); }
+      50% { border-color: rgba(56, 189, 248, 0.9); box-shadow: 0 0 25px rgba(56, 189, 248, 0.4); }
+    }
+  </style>
+</head>
+<body class="bg-[#0c0c0c] text-neutral-100 min-h-screen flex flex-col antialiased selection:bg-sky-500/30">
+
+  <!-- TOP APP BAR -->
+  <header class="border-b border-neutral-800 bg-[#141414] px-6 py-3.5 flex items-center justify-between sticky top-0 z-50">
+    <div class="flex items-center gap-3">
+      <div class="w-8 h-8 rounded-lg bg-sky-500/20 border border-sky-500/40 flex items-center justify-center text-sky-400 font-bold text-sm">
+        AWE
+      </div>
+      <div>
+        <h1 class="text-sm font-bold text-neutral-100 flex items-center gap-2">
+          <span>The App-Frame Master Architecture</span>
+          <span class="text-[10px] uppercase font-mono px-2 py-0.5 rounded bg-sky-950 text-sky-400 border border-sky-800/60 font-semibold">
+            role: app-frame
+          </span>
+        </h1>
+        <p class="text-xs text-neutral-400">Universal Structural Root Shell • 5 Primitives • Core vs Extended • Demos Triage</p>
+      </div>
+    </div>
+    
+    <div class="flex items-center gap-2">
+      <span class="text-xs text-neutral-400 font-mono hidden md:inline">Baremetal Layout Invariant</span>
+      <div class="flex bg-neutral-900 border border-neutral-800 rounded-lg p-0.5" id="tab-buttons">
+        <button onclick="switchTab('anatomy')" id="btn-anatomy" class="px-3 py-1 text-xs rounded-md bg-sky-600 text-white font-medium transition-all">1. Anatomy & 5 Primitives</button>
+        <button onclick="switchTab('tier')" id="btn-tier" class="px-3 py-1 text-xs rounded-md text-neutral-400 hover:text-white font-medium transition-all">2. Core vs Extended</button>
+        <button onclick="switchTab('demos')" id="btn-demos" class="px-3 py-1 text-xs rounded-md text-neutral-400 hover:text-white font-medium transition-all">3. The 3 Demos Compared</button>
+        <button onclick="switchTab('interactive')" id="btn-interactive" class="px-3 py-1 text-xs rounded-md text-neutral-400 hover:text-white font-medium transition-all">4. Live Interactive Shell</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- MAIN CONTAINER -->
+  <main class="flex-1 max-w-7xl w-full mx-auto p-6 space-y-6">
+
+    <!-- ========================================================================= -->
+    <!-- TAB 1: ANATOMY & 5 PRIMITIVES -->
+    <!-- ========================================================================= -->
+    <section id="tab-content-anatomy" class="space-y-6">
+      
+      <!-- Key Truth Banner -->
+      <div class="p-4 rounded-xl bg-gradient-to-r from-sky-950/40 via-neutral-900 to-sky-950/20 border border-sky-500/30 flex items-start gap-4">
+        <div class="p-2 rounded-lg bg-sky-500/20 text-sky-400 font-mono font-bold text-lg shrink-0 mt-0.5">🌟</div>
+        <div class="space-y-1">
+          <h2 class="text-sm font-bold text-sky-200">The Universal AWE Principle: Everything is a Panel (Even the App Shell)</h2>
+          <p class="text-xs text-neutral-300 leading-relaxed">
+            In AWE, the root desktop container is <strong>not</strong> an ad-hoc custom `&lt;div&gt;` wrapper. It is a genuine <strong>Panel</strong> with <code class="text-sky-400 bg-sky-950/60 px-1 py-0.5 rounded border border-sky-800/40">variant: 'app-frame'</code>. Because it is a Panel, it strictly obeys the exact same <strong>5 decoupled building blocks</strong> in the baremetal hierarchy: <code class="text-amber-300">Titlebar</code> → <code class="text-amber-300">Header</code> → <code class="text-amber-300">Subheader</code> → <code class="text-amber-300">Handle</code> → <code class="text-amber-300">Body</code>.
+          </p>
+        </div>
+      </div>
+
+      <!-- Interactive Anatomy Inspector -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        
+        <!-- Left: Interactive Visual Shell Slice Diagram -->
+        <div class="lg:col-span-6 bg-neutral-900 border border-neutral-800 rounded-xl p-5 flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="text-xs font-bold uppercase tracking-wider text-neutral-400 font-mono">Visual Primitive Hierarchy</h3>
+              <span class="text-[11px] text-neutral-500 font-mono">Click a block to inspect</span>
+            </div>
+
+            <!-- The Stacked Panel Shell -->
+            <div class="border-2 border-neutral-700 rounded-lg overflow-hidden bg-neutral-950 font-mono text-xs shadow-2xl flex flex-col h-[380px]">
+              
+              <!-- 1. Titlebar (Upper-Header) -->
+              <div onclick="selectPrimitive('titlebar')" id="slice-titlebar" class="p-2.5 bg-neutral-800 border-b-2 border-sky-500/80 cursor-pointer hover:bg-neutral-750 transition-all flex items-center justify-between text-sky-300">
+                <div class="flex items-center gap-2">
+                  <div class="flex gap-1.5">
+                    <span class="w-2.5 h-2.5 rounded-full bg-red-500/80"></span>
+                    <span class="w-2.5 h-2.5 rounded-full bg-amber-500/80"></span>
+                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-500/80"></span>
+                  </div>
+                  <span class="font-bold text-[11px]">[1] PanelTitlebar (OS Drag & Title)</span>
+                </div>
+                <span class="text-[9px] uppercase px-1.5 py-0.5 rounded bg-sky-950 text-sky-400 border border-sky-800">data-tauri-drag-region</span>
+              </div>
+
+              <!-- 2. Header (Tabs) -->
+              <div onclick="selectPrimitive('header')" id="slice-header" class="p-2 bg-neutral-900 border-b border-neutral-800 cursor-pointer hover:bg-neutral-850 transition-all flex items-center justify-between text-neutral-300">
+                <div class="flex items-center gap-2">
+                  <span class="text-amber-400 font-bold">[2] PanelHeader</span>
+                  <div class="flex gap-1 text-[10px]">
+                    <span class="px-2 py-0.5 bg-neutral-800 rounded text-neutral-200 border border-neutral-700 font-semibold">Workspace 1</span>
+                    <span class="px-2 py-0.5 bg-neutral-950 rounded text-neutral-500">Project Beta</span>
+                  </div>
+                </div>
+                <span class="text-[9px] text-neutral-500">Tab Strip / Switcher</span>
+              </div>
+
+              <!-- 3. Subheader (Menu & Toolbars) -->
+              <div onclick="selectPrimitive('subheader')" id="slice-subheader" class="p-2 bg-[#171717] border-b border-neutral-800 cursor-pointer hover:bg-neutral-800 transition-all flex items-center justify-between text-neutral-400 text-[11px]">
+                <div class="flex items-center gap-3 font-sans font-medium">
+                  <span class="text-emerald-400 font-mono font-bold text-[11px]">[3] PanelSubheader</span>
+                  <span class="hover:text-white cursor-pointer">File</span>
+                  <span class="hover:text-white cursor-pointer">Edit</span>
+                  <span class="hover:text-white cursor-pointer">Layout</span>
+                  <span class="hover:text-white cursor-pointer">Window</span>
+                </div>
+                <span class="text-[9px] text-neutral-500 font-mono">App Menus & Quick Tools</span>
+              </div>
+
+              <!-- 4. Handle (Grip) -->
+              <div onclick="selectPrimitive('handle')" id="slice-handle" class="py-1 px-3 bg-neutral-900/60 border-b border-neutral-800/80 cursor-pointer hover:bg-neutral-850 transition-all flex items-center justify-center text-neutral-500">
+                <span class="text-[10px] text-neutral-400 flex items-center gap-2">
+                  <span class="text-indigo-400 font-bold">[4] PanelHandle:</span>
+                  <span>(Undocking disabled by invariant; acts as inward drop trigger)</span>
+                </span>
+              </div>
+
+              <!-- 5. Body (Root Docking Host) -->
+              <div onclick="selectPrimitive('body')" id="slice-body" class="flex-1 p-3 bg-[#0d0d0d] cursor-pointer hover:bg-[#111] transition-all flex flex-col items-center justify-center text-center space-y-2 relative">
+                <div class="absolute inset-2 border border-dashed border-sky-500/40 rounded flex items-center justify-center bg-sky-500/5">
+                  <div class="space-y-1">
+                    <div class="text-sky-400 font-bold text-xs">[5] PanelBody (The Docking Engine Root)</div>
+                    <div class="text-[11px] text-neutral-400 max-w-xs font-sans">
+                      Hosts either EaZY Zoning Split-Tree Nodes, Peripheral Zone Columns (Left/Right/Bottom/Center), or Nested Child Panels (<code class="text-neutral-300">parentId: 'app-root'</code>).
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+            </div>
+          </div>
+
+          <div class="mt-4 pt-3 border-t border-neutral-800 text-[11px] text-neutral-400 font-mono flex items-center justify-between">
+            <span>Rigid Invariant: Cannot undock or close</span>
+            <span class="text-emerald-400 font-semibold">Tier 1 Compliance: 100%</span>
+          </div>
+        </div>
+
+        <!-- Right: Detailed Spec Breakdown -->
+        <div class="lg:col-span-6 bg-neutral-900 border border-neutral-800 rounded-xl p-5 flex flex-col justify-between" id="primitive-detail-card">
+          <div class="space-y-4">
+            <div class="flex items-center justify-between border-b border-neutral-800 pb-3">
+              <div class="flex items-center gap-2">
+                <span class="w-3 h-3 rounded bg-sky-500"></span>
+                <h3 class="text-sm font-bold text-neutral-100" id="detail-title">1. PanelTitlebar (Upper-Header)</h3>
+              </div>
+              <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-neutral-800 text-neutral-300" id="detail-badge">OS / Native Shell</span>
+            </div>
+
+            <p class="text-xs text-neutral-300 leading-relaxed font-sans" id="detail-desc">
+              The top-most primitive in the hierarchy. For an <code class="text-sky-400">app-frame</code>, `PanelTitlebar` delegates OS-level window dragging to the host desktop environment (Tauri / Electron) using <code class="text-amber-300">data-tauri-drag-region</code>. It suppresses standard panel undock buttons and provides the native traffic lights, global application title, and top-right system window controls.
+            </p>
+
+            <!-- Code Specification -->
+            <div class="space-y-1.5">
+              <div class="text-[11px] font-mono uppercase text-neutral-400">Engine Contract & Source Implementation</div>
+              <pre class="bg-neutral-950 p-3 rounded-lg border border-neutral-800 text-[11px] font-mono text-neutral-200 overflow-x-auto" id="detail-code">
+// /src/toolkit/PanelTitlebar.tsx
+const isAppFrame = panel.variant === "app-frame" || panel.type === "app-frame";
+
+return (
+  &lt;div
+    data-tauri-drag-region={isAppFrame ? true : undefined}
+    className="h-8 flex items-center justify-between select-none"
+  &gt;
+    &lt;AppIconAndTitle /&gt;
+    &lt;OSWindowControls /&gt;
+  &lt;/div&gt;
+);</pre>
+            </div>
+
+            <!-- Invariant Rules -->
+            <div class="p-3 rounded-lg bg-neutral-950 border border-neutral-800 space-y-1">
+              <div class="text-[11px] font-bold text-neutral-300 flex items-center gap-1.5">
+                <span class="text-amber-400">⚠</span>
+                <span>App-Frame Invariant Rule</span>
+              </div>
+              <p class="text-[11px] text-neutral-400 font-sans" id="detail-rule">
+                `app-frame` cannot be undocked, closed, or stacked into tabs. It serves as the immutable root parent.
+              </p>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+    </section>
+
+    <!-- ========================================================================= -->
+    <!-- TAB 2: CORE BAREMETAL VS TOOLKIT EXTENDED -->
+    <!-- ========================================================================= -->
+    <section id="tab-content-tier" class="hidden space-y-6">
+      
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        
+        <!-- Tier 1: Core Baremetal -->
+        <div class="bg-neutral-900 border border-neutral-800 rounded-xl p-6 space-y-4">
+          <div class="flex items-center justify-between border-b border-neutral-800 pb-3">
+            <div class="space-y-0.5">
+              <span class="text-[10px] uppercase font-mono text-sky-400 font-bold">Tier 1: /src/toolkit/</span>
+              <h3 class="text-base font-bold text-neutral-100">App-Frame in Baremetal Core</h3>
+            </div>
+            <span class="px-2 py-0.5 rounded bg-sky-950 border border-sky-800 text-sky-300 text-[10px] font-mono">Zero-Bloat</span>
+          </div>
+
+          <p class="text-xs text-neutral-300 font-sans leading-relaxed">
+            In Core, <code class="text-sky-400">app-frame</code> is defined strictly as a <strong>structural invariant and layout role</strong>. Core provides the pure primitives without forcing any domain menus or hardcoded UI.
+          </p>
+
+          <ul class="text-xs space-y-2 text-neutral-300 font-sans">
+            <li class="flex items-start gap-2">
+              <span class="text-sky-400 font-bold font-mono">✔</span>
+              <span><strong>Invariants (<code class="text-neutral-200">invariants.ts</code>)</strong>: Enforces that `app-frame` cannot undock, cannot close, and rejects invalid outward drag operations.</span>
+            </li>
+            <li class="flex items-start gap-2">
+              <span class="text-sky-400 font-bold font-mono">✔</span>
+              <span><strong>Tauri Drag Attribute (<code class="text-neutral-200">PanelTitlebar.tsx</code>)</strong>: Automatically binds `data-tauri-drag-region` when `panel.variant === 'app-frame'`.</span>
+            </li>
+            <li class="flex items-start gap-2">
+              <span class="text-sky-400 font-bold font-mono">✔</span>
+              <span><strong>Root Docking Container</strong>: `PanelBody` is designated as the root spatial container that hosts child panels (<code class="text-neutral-200">parentId: 'app-root'</code>).</span>
+            </li>
+            <li class="flex items-start gap-2">
+              <span class="text-sky-400 font-bold font-mono">✔</span>
+              <span><strong>Zero Hardcoded Strings</strong>: No hardcoded menu items ("File", "Edit"), no hardcoded modals, and no preset styling.</span>
+            </li>
+          </ul>
+
+          <div class="p-3 bg-neutral-950 rounded-lg border border-neutral-800">
+            <div class="text-[10px] font-mono uppercase text-neutral-400 mb-1">Core Descriptor Signature</div>
+            <code class="text-[11px] font-mono text-sky-300 block">
+              const rootPanel: Panel = {<br/>
+              &nbsp;&nbsp;id: 'app-root',<br/>
+              &nbsp;&nbsp;type: 'app-frame',<br/>
+              &nbsp;&nbsp;variant: 'app-frame',<br/>
+              &nbsp;&nbsp;zone: 'center'<br/>
+              };
+            </code>
+          </div>
+        </div>
+
+        <!-- Tier 2: Toolkit Extended -->
+        <div class="bg-neutral-900 border border-neutral-800 rounded-xl p-6 space-y-4">
+          <div class="flex items-center justify-between border-b border-neutral-800 pb-3">
+            <div class="space-y-0.5">
+              <span class="text-[10px] uppercase font-mono text-emerald-400 font-bold">Tier 2: /src/toolkit-extended/</span>
+              <h3 class="text-base font-bold text-neutral-100">App-Frame in Toolkit Extended</h3>
+            </div>
+            <span class="px-2 py-0.5 rounded bg-emerald-950 border border-emerald-800 text-emerald-300 text-[10px] font-mono">Ready-to-Use UI</span>
+          </div>
+
+          <p class="text-xs text-neutral-300 font-sans leading-relaxed">
+            Extended ships the complete, production-ready <code class="text-emerald-400">AppFrame.tsx</code> component. Developers import this when they want an instant, polished desktop app shell in 2 minutes.
+          </p>
+
+          <ul class="text-xs space-y-2 text-neutral-300 font-sans">
+            <li class="flex items-start gap-2">
+              <span class="text-emerald-400 font-bold font-mono">✔</span>
+              <span><strong>Pre-assembled Application Menu Bar</strong>: Out-of-the-box `File`, `Edit`, `View`, `Layout`, `Window`, and `Help` menus wired to `globalCommandRegistry`.</span>
+            </li>
+            <li class="flex items-start gap-2">
+              <span class="text-emerald-400 font-bold font-mono">✔</span>
+              <span><strong>Built-in Extensions Modal</strong>: Top-right `Extensions` button (Shift+F10) for managing plugins dynamically.</span>
+            </li>
+            <li class="flex items-start gap-2">
+              <span class="text-emerald-400 font-bold font-mono">✔</span>
+              <span><strong>Add Panels Modal Trigger</strong>: `+ Add Panels` button wired to the Panel Creator dialog.</span>
+            </li>
+            <li class="flex items-start gap-2">
+              <span class="text-emerald-400 font-bold font-mono">✔</span>
+              <span><strong>Automatic Child Filtering</strong>: Automatically queries all children where <code class="text-neutral-200">p.parentId === currentPanel.id</code> and routes them to Left/Right/Bottom/Center zones.</span>
+            </li>
+          </ul>
+
+          <div class="p-3 bg-neutral-950 rounded-lg border border-neutral-800">
+            <div class="text-[10px] font-mono uppercase text-neutral-400 mb-1">Extended Usage Example</div>
+            <code class="text-[11px] font-mono text-emerald-300 block">
+              import AppFrame from '@/toolkit-extended/AppFrame';<br/><br/>
+              globalPanelRegistry.register(<br/>
+              &nbsp;&nbsp;'app-frame',<br/>
+              &nbsp;&nbsp;AppFrame,<br/>
+              &nbsp;&nbsp;'app-frame'<br/>
+              );
+            </code>
+          </div>
+        </div>
+
+      </div>
+
+    </section>
+
+    <!-- ========================================================================= -->
+    <!-- TAB 3: THE 3 DEMOS COMPARED -->
+    <!-- ========================================================================= -->
+    <section id="tab-content-demos" class="hidden space-y-6">
+      
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+        
+        <!-- Demo 1: Classic IDE -->
+        <div class="bg-neutral-900 border border-neutral-800 rounded-xl p-5 space-y-3 flex flex-col justify-between">
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-neutral-800 text-neutral-400">Demo 1</span>
+              <span class="text-[10px] text-neutral-500 font-mono">Legacy Peripheral</span>
+            </div>
+            <h4 class="text-sm font-bold text-neutral-100">Classic IDE (`demo1-classic`)</h4>
+            <p class="text-xs text-neutral-400 font-sans leading-relaxed">
+              <strong>Does NOT use an `app-frame` panel descriptor.</strong> Instead, the root browser viewport directly mounts `WorkspaceLayout`, arranging panels in static peripheral columns (Left, Right, Bottom, Center).
+            </p>
+          </div>
+
+          <div class="p-3 bg-neutral-950 rounded-lg border border-neutral-800 text-[11px] font-mono text-neutral-300 space-y-1">
+            <div class="text-neutral-500 text-[10px]">Architecture:</div>
+            <div>• Full-window WorkspaceLayout</div>
+            <div>• No parentId nesting</div>
+            <div>• 4 rigid spatial zones</div>
+          </div>
+        </div>
+
+        <!-- Demo 2: Refined UI -->
+        <div class="bg-neutral-900 border border-neutral-800 rounded-xl p-5 space-y-3 flex flex-col justify-between">
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-neutral-800 text-neutral-400">Demo 2</span>
+              <span class="text-[10px] text-sky-400 font-mono">Spatial Canvas</span>
+            </div>
+            <h4 class="text-sm font-bold text-neutral-100">Refined UI (`demo2-refined`)</h4>
+            <p class="text-xs text-neutral-400 font-sans leading-relaxed">
+              <strong>Initializes an explicit `app-frame` panel</strong> (<code class="text-sky-300">id: 'app-root'</code>). All child panels specify <code class="text-sky-300">parentId: 'app-root'</code>. The inner body acts as an open spatial canvas supporting free-floating palettes and inward drops.
+            </p>
+          </div>
+
+          <div class="p-3 bg-neutral-950 rounded-lg border border-neutral-800 text-[11px] font-mono text-sky-300 space-y-1">
+            <div class="text-neutral-500 text-[10px]">Architecture:</div>
+            <div>• Root Panel: AppFrame</div>
+            <div>• Children: { parentId: 'app-root' }</div>
+            <div>• Free-floating palettes</div>
+          </div>
+        </div>
+
+        <!-- Demo 3: EaZY Zoning -->
+        <div class="bg-neutral-900 border-2 border-sky-500/60 rounded-xl p-5 space-y-3 flex flex-col justify-between relative shadow-xl shadow-sky-950/40">
+          <div class="absolute -top-3 right-4 px-2 py-0.5 rounded-full bg-sky-500 text-black text-[9px] font-bold uppercase tracking-wider font-mono">
+            Engine Default
+          </div>
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-sky-950 text-sky-300 border border-sky-800">Demo 3</span>
+              <span class="text-[10px] text-sky-400 font-mono">Node-Tree Engine</span>
+            </div>
+            <h4 class="text-sm font-bold text-neutral-100">EaZY Zoning (`demo3-eazy`)</h4>
+            <p class="text-xs text-neutral-300 font-sans leading-relaxed">
+              <strong>The Official Standard.</strong> Uses `app-frame` as the native OS shell housing the titlebar and menus, while the inner `PanelBody` executes <strong>EaZY Zoning</strong> (addressable node-tree with proportional split weights and inward docking into `core` nodes).
+            </p>
+          </div>
+
+          <div class="p-3 bg-neutral-950 rounded-lg border border-sky-800/60 text-[11px] font-mono text-sky-200 space-y-1">
+            <div class="text-sky-400 text-[10px]">Architecture:</div>
+            <div>• App-Frame native OS Shell</div>
+            <div>• Inner EaZYZoning split tree</div>
+            <div>• Proportional weighted splits</div>
+            <div>• Inward docking active on Core nodes</div>
+          </div>
+        </div>
+
+      </div>
+
+    </section>
+
+    <!-- ========================================================================= -->
+    <!-- TAB 4: INTERACTIVE LIVE SHELL SIMULATOR -->
+    <!-- ========================================================================= -->
+    <section id="tab-content-interactive" class="hidden space-y-6">
+      
+      <div class="bg-neutral-900 border border-neutral-800 rounded-xl p-6 space-y-4">
+        <div class="flex items-center justify-between border-b border-neutral-800 pb-3">
+          <div>
+            <h3 class="text-sm font-bold text-neutral-100">Live Interactive App-Frame Simulator</h3>
+            <p class="text-xs text-neutral-400 font-sans">Interact with the simulated App-Frame controls, menu triggers, and test inward docking</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button onclick="simulateDockDrop('left')" class="px-2.5 py-1 text-[11px] rounded bg-neutral-800 hover:bg-neutral-700 text-neutral-300 font-mono transition-colors">Dock Left</button>
+            <button onclick="simulateDockDrop('right')" class="px-2.5 py-1 text-[11px] rounded bg-neutral-800 hover:bg-neutral-700 text-neutral-300 font-mono transition-colors">Dock Right</button>
+            <button onclick="simulateDockDrop('bottom')" class="px-2.5 py-1 text-[11px] rounded bg-neutral-800 hover:bg-neutral-700 text-neutral-300 font-mono transition-colors">Dock Bottom</button>
+            <button onclick="resetSimulatedFrame()" class="px-2.5 py-1 text-[11px] rounded bg-sky-950 hover:bg-sky-900 text-sky-300 border border-sky-800 font-mono transition-colors">Reset Layout</button>
+          </div>
+        </div>
+
+        <!-- Simulated App Frame Render -->
+        <div class="border-2 border-neutral-700 rounded-xl overflow-hidden bg-neutral-950 shadow-2xl flex flex-col h-[420px] select-none font-sans" id="simulated-app-frame">
+          
+          <!-- 1. Upper-Header / Titlebar -->
+          <div class="h-8 px-3 bg-neutral-850 border-b border-neutral-800 flex items-center justify-between text-xs cursor-move" title="[data-tauri-drag-region] Drag window via host OS">
+            <div class="flex items-center gap-2">
+              <div class="flex gap-1.5">
+                <span class="w-3 h-3 rounded-full bg-red-500/80 hover:opacity-100 cursor-pointer" onclick="logSim('Window Close prevented by App-Frame Invariant!')"></span>
+                <span class="w-3 h-3 rounded-full bg-amber-500/80 hover:opacity-100 cursor-pointer"></span>
+                <span class="w-3 h-3 rounded-full bg-emerald-500/80 hover:opacity-100 cursor-pointer"></span>
+              </div>
+              <span class="font-bold text-neutral-200 text-xs ml-1">AWE Studio — EaZY Zoning Engine</span>
+            </div>
+            <div class="flex items-center gap-2 text-[10px] font-mono text-neutral-400">
+              <span class="px-1.5 py-0.5 rounded bg-neutral-800 text-neutral-300 border border-neutral-700">data-tauri-drag-region</span>
+            </div>
+          </div>
+
+          <!-- 2. Application Menu Bar -->
+          <div class="h-7 px-3 bg-neutral-900 border-b border-neutral-800 flex items-center justify-between text-xs text-neutral-300 font-medium">
+            <div class="flex items-center gap-1 -ml-1">
+              <button onclick="logSim('Menu: File -> Add Panels Dialog Triggered')" class="px-2 py-0.5 rounded hover:bg-neutral-800 hover:text-white transition-colors">File</button>
+              <button onclick="logSim('Menu: Edit -> Extensions Manager Opened (Shift+F10)')" class="px-2 py-0.5 rounded hover:bg-neutral-800 hover:text-white transition-colors">Edit</button>
+              <button onclick="logSim('Menu: View -> Toggled Layout Viewport')" class="px-2 py-0.5 rounded hover:bg-neutral-800 hover:text-white transition-colors">View</button>
+              <button onclick="logSim('Menu: Layout -> Reset to Engine Default (Ctrl+Alt+R)')" class="px-2 py-0.5 rounded hover:bg-neutral-800 hover:text-white transition-colors">Layout</button>
+              <button onclick="logSim('Menu: Window -> Registry Manager (Shift+F12)')" class="px-2 py-0.5 rounded hover:bg-neutral-800 hover:text-white transition-colors">Window</button>
+            </div>
+            <div class="flex items-center gap-2">
+              <button onclick="logSim('Extensions Manager Opened')" class="px-2 py-0.5 rounded bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] flex items-center gap-1 font-mono">
+                <span>Extensions</span>
+              </button>
+              <button onclick="logSim('Panel Creator Opened')" class="px-2 py-0.5 rounded bg-sky-600/30 hover:bg-sky-600/50 border border-sky-500/40 text-sky-200 text-[11px] font-bold flex items-center gap-1">
+                <span>+ Add Panels</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 3. Subheader Breadcrumb / Command Bar -->
+          <div class="h-6 px-3 bg-neutral-950 border-b border-neutral-800/80 flex items-center justify-between text-[10px] text-neutral-400 font-mono">
+            <div class="flex items-center gap-2">
+              <span class="text-sky-400">workspace:</span>
+              <span>default_eazy_tree</span>
+              <span>•</span>
+              <span class="text-neutral-500">nodes: 4 active</span>
+            </div>
+            <div>Press <kbd class="px-1 rounded bg-neutral-800 border border-neutral-700 text-neutral-300">Ctrl+K</kbd> for Command Palette</div>
+          </div>
+
+          <!-- 4. Body (Node-Tree Split View) -->
+          <div class="flex-1 flex min-h-0 bg-[#0c0c0c]" id="sim-body-container">
+            
+            <!-- Left Child (Explorer) -->
+            <div id="sim-left-panel" class="w-48 border-r border-neutral-800 bg-neutral-900/90 flex flex-col">
+              <div class="h-6 px-2 bg-neutral-850 border-b border-neutral-800 flex items-center justify-between text-[10px] font-mono text-neutral-300">
+                <span>EXPLORER</span>
+                <span class="text-neutral-500">core</span>
+              </div>
+              <div class="p-2 space-y-1 text-xs font-mono text-neutral-400">
+                <div class="text-sky-400">📁 src/toolkit/</div>
+                <div class="pl-3">📄 types.ts</div>
+                <div class="pl-3">📄 PanelTitlebar.tsx</div>
+                <div class="pl-3">📄 PanelBody.tsx</div>
+              </div>
+            </div>
+
+            <!-- Center Viewport (Core Inward Docking Target) -->
+            <div class="flex-1 flex flex-col bg-[#111] relative">
+              <div class="h-6 px-2 bg-neutral-850 border-b border-neutral-800 flex items-center justify-between text-[10px] font-mono text-neutral-300">
+                <span>VIEWPORT (Core Panel)</span>
+                <span class="text-emerald-400 text-[9px] uppercase px-1 rounded bg-emerald-950/60 border border-emerald-800/60 font-bold">Inward Docking Active</span>
+              </div>
+              <div class="flex-1 p-4 flex flex-col items-center justify-center text-center space-y-2">
+                <div class="w-12 h-12 rounded-xl bg-sky-500/10 border border-sky-500/30 flex items-center justify-center text-sky-400 text-xl font-mono">
+                  3D
+                </div>
+                <div class="text-xs font-bold text-neutral-200">Main Spatial Canvas</div>
+                <div class="text-[11px] text-neutral-400 max-w-xs font-sans">
+                  The Core panel fills remaining space and accepts inward docking splits along its top, bottom, left, and right borders.
+                </div>
+              </div>
+
+              <!-- Bottom Log Panel (Optional) -->
+              <div id="sim-bottom-panel" class="h-24 border-t border-neutral-800 bg-neutral-900/95 flex flex-col">
+                <div class="h-5 px-2 bg-neutral-850 border-b border-neutral-800 flex items-center justify-between text-[9px] font-mono text-neutral-400">
+                  <span>TERMINAL & EVENT LOG</span>
+                  <span class="text-neutral-500">live</span>
+                </div>
+                <div id="sim-log" class="p-2 text-[10px] font-mono text-emerald-400 overflow-y-auto space-y-0.5">
+                  <div>[System] App-Frame mounted with 5-primitive compliance.</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right Child (Properties) -->
+            <div id="sim-right-panel" class="w-52 border-l border-neutral-800 bg-neutral-900/90 flex flex-col">
+              <div class="h-6 px-2 bg-neutral-850 border-b border-neutral-800 flex items-center justify-between text-[10px] font-mono text-neutral-300">
+                <span>PROPERTIES</span>
+                <span class="text-neutral-500">standard</span>
+              </div>
+              <div class="p-2 space-y-2 text-xs font-sans text-neutral-400">
+                <div class="space-y-1">
+                  <div class="text-[10px] font-mono text-neutral-500 uppercase">Panel Role</div>
+                  <div class="px-2 py-1 rounded bg-neutral-950 border border-neutral-800 text-neutral-200 text-xs font-mono">app-frame</div>
+                </div>
+                <div class="space-y-1">
+                  <div class="text-[10px] font-mono text-neutral-500 uppercase">Dock Invariant</div>
+                  <div class="text-[11px] text-emerald-400 font-mono">Root Unbreakable</div>
+                </div>
+              </div>
+            </div>
+
+          </div>
+
+        </div>
+      </div>
+
+    </section>
+
+  </main>
+
+  <!-- SCRIPT LOGIC -->
+  <script>
+    const specs = {
+      titlebar: {
+        title: '1. PanelTitlebar (Upper-Header)',
+        badge: 'OS / Native Shell',
+        desc: 'The top-most primitive in the hierarchy. For an app-frame, PanelTitlebar delegates OS-level window dragging to the host desktop environment (Tauri / Electron) using data-tauri-drag-region. It suppresses standard panel undock buttons and provides the native traffic lights, global application title, and top-right system window controls.',
+        code: `// /src/toolkit/PanelTitlebar.tsx
+const isAppFrame = panel.variant === "app-frame" || panel.type === "app-frame";
+
+return (
+  <div
+    data-tauri-drag-region={isAppFrame ? true : undefined}
+    className="h-8 flex items-center justify-between select-none"
+  >
+    <AppIconAndTitle />
+    <OSWindowControls />
+  </div>
+);`,
+        rule: 'app-frame cannot be undocked, closed, or stacked into tabs. It serves as the immutable root parent.'
+      },
+      header: {
+        title: '2. PanelHeader (Tab Strip)',
+        badge: 'Reserved for Tabs',
+        desc: 'Living directly below the Titlebar and strictly above the Subheader, PanelHeader is reserved for tab strips. In an app-frame, it can house root-level project tabs, workspace preset switchers (e.g. "Layout 1", "Layout 2"), or remain hidden if the application opts for a single global layout.',
+        code: `// /src/toolkit/PanelHeader.tsx
+// Header ALWAYS precedes Subheader in universal hierarchy
+<PanelHeader panel={appFramePanel}>
+  <WorkspaceTabSwitcher active="Layout 1" />
+</PanelHeader>`,
+        rule: 'Header ALWAYS goes before Subheader even in windows and app shells.'
+      },
+      subheader: {
+        title: '3. PanelSubheader (Menu & Secondary Tools)',
+        badge: 'App Menus & Tools',
+        desc: 'Positioned between Header and Body. In an app-frame, PanelSubheader typically houses the primary application menus (File, Edit, View, Window, Help), root toolbars, breadcrumbs, search bars, and global quick actions.',
+        code: `// /src/toolkit/PanelSubheader.tsx
+<PanelSubheader panel={appFramePanel}>
+  <AppMenuBar items={['File', 'Edit', 'View', 'Layout']} />
+  <GlobalQuickActions />
+</PanelSubheader>`,
+        rule: 'Houses command triggers and menus; never replaces Titlebar OS drag region.'
+      },
+      handle: {
+        title: '4. PanelHandle (Docking Grip Hotspot)',
+        badge: 'Docking Trigger',
+        desc: 'In standard panels, PanelHandle acts as the drag hotspot to undock. In an app-frame, the engine invariant suppresses outward undocking (since the root shell cannot be torn off), but the handle can serve as an inward docking drop hotspot when dragging external panels into the frame.',
+        code: `// /src/toolkit/invariants.ts
+// Invariant check blocks app-frame undock
+if (panel.variant === 'app-frame' || panel.type === 'app-frame') {
+  throw new Error('AppFrame cannot be undocked or closed');
+}`,
+        rule: 'Root app-frame is rigid and cannot undock. It is excluded from floating window lifecycles.'
+      },
+      body: {
+        title: '5. PanelBody (The Docking Engine Root)',
+        badge: 'Spatial Host',
+        desc: 'The innermost canvas. In an app-frame, PanelBody acts as the orchestrator housing child panels (parentId: "app-root") or mounting the addressable EaZYZoning split tree.',
+        code: `// /src/toolkit/PanelBody.tsx
+<PanelBody panel={appFramePanel}>
+  <EaZYZoning rootNode={workspaceTree} />
+</PanelBody>`,
+        rule: 'Inward docking zones (top, bottom, left, right, center) are active on Core body nodes by default.'
+      }
+    };
+
+    function selectPrimitive(key) {
+      const data = specs[key];
+      if (!data) return;
+
+      document.getElementById('detail-title').innerText = data.title;
+      document.getElementById('detail-badge').innerText = data.badge;
+      document.getElementById('detail-desc').innerHTML = data.desc;
+      document.getElementById('detail-code').innerText = data.code;
+      document.getElementById('detail-rule').innerText = data.rule;
+
+      // Highlight active slice
+      ['titlebar', 'header', 'subheader', 'handle', 'body'].forEach(k => {
+        const el = document.getElementById('slice-' + k);
+        if (el) {
+          if (k === key) {
+            el.classList.add('ring-2', 'ring-sky-400', 'bg-sky-950/40');
+          } else {
+            el.classList.remove('ring-2', 'ring-sky-400', 'bg-sky-950/40');
+          }
+        }
+      });
+    }
+
+    function switchTab(tabId) {
+      ['anatomy', 'tier', 'demos', 'interactive'].forEach(t => {
+        const content = document.getElementById('tab-content-' + t);
+        const btn = document.getElementById('btn-' + t);
+        if (t === tabId) {
+          content.classList.remove('hidden');
+          btn.className = 'px-3 py-1 text-xs rounded-md bg-sky-600 text-white font-medium transition-all';
+        } else {
+          content.classList.add('hidden');
+          btn.className = 'px-3 py-1 text-xs rounded-md text-neutral-400 hover:text-white font-medium transition-all';
+        }
+      });
+    }
+
+    function logSim(msg) {
+      const log = document.getElementById('sim-log');
+      const div = document.createElement('div');
+      div.innerText = `[Action] ${msg}`;
+      log.appendChild(div);
+      log.scrollTop = log.scrollHeight;
+    }
+
+    function simulateDockDrop(zone) {
+      logSim(`Simulated Panel dropped into ${zone.toUpperCase()} zone.`);
+      if (zone === 'left') {
+        const p = document.getElementById('sim-left-panel');
+        p.style.display = p.style.display === 'none' ? 'flex' : 'none';
+      } else if (zone === 'right') {
+        const p = document.getElementById('sim-right-panel');
+        p.style.display = p.style.display === 'none' ? 'flex' : 'none';
+      } else if (zone === 'bottom') {
+        const p = document.getElementById('sim-bottom-panel');
+        p.style.display = p.style.display === 'none' ? 'flex' : 'none';
+      }
+    }
+
+    function resetSimulatedFrame() {
+      document.getElementById('sim-left-panel').style.display = 'flex';
+      document.getElementById('sim-right-panel').style.display = 'flex';
+      document.getElementById('sim-bottom-panel').style.display = 'flex';
+      logSim('Simulated App-Frame restored to default 4-node layout.');
+    }
+  </script>
+</body>
+</html>

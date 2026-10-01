@@ -1,0 +1,129 @@
+@import "tailwindcss";
+@import "./toolkit/styles.css";
+
+/* 
+ * Standard AWE Scrollbar Utilities
+ * Provides dual-axis (both), X-axis, and Y-axis discrete control.
+ * Default on tab strips and compact containers: hidden scrollbar that preserves scrolling.
+ * Modern custom scrollbar: minimal, frameless accent fill with no strokes or heavy tracks.
+ */
+
+/* ==========================================================================
+   1. HIDE SCROLLBAR UTILITIES (Allows scrolling while hiding the bar)
+   ========================================================================== */
+
+/* Both axes */
+.hide-scrollbar,
+.no-scrollbar {
+  overflow: auto;
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none; /* Legacy IE and Edge */
+}
+
+.hide-scrollbar::-webkit-scrollbar,
+.no-scrollbar::-webkit-scrollbar {
+  display: none; /* WebKit */
+}
+
+/* X-axis only (e.g. horizontal tab strips) */
+.hide-scrollbar-x,
+.no-scrollbar-x {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.hide-scrollbar-x::-webkit-scrollbar,
+.no-scrollbar-x::-webkit-scrollbar {
+  display: none;
+}
+
+/* Y-axis only (e.g. vertical tab spines, side toolbars) */
+.hide-scrollbar-y,
+.no-scrollbar-y {
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.hide-scrollbar-y::-webkit-scrollbar,
+.no-scrollbar-y::-webkit-scrollbar {
+  display: none;
+}
+
+
+/* ==========================================================================
+   2. CUSTOM SCROLLBAR UTILITIES (Minimal, frameless accent scrollbars)
+   ========================================================================== */
+
+/* Both axes */
+.custom-scrollbar {
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(140, 140, 140, 0.45) transparent;
+}
+
+/* X-axis only */
+.custom-scrollbar-x {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(140, 140, 140, 0.45) transparent;
+}
+
+/* Y-axis only */
+.custom-scrollbar-y {
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(140, 140, 140, 0.45) transparent;
+}
+
+/* WebKit scrollbar track & thumb metrics */
+.custom-scrollbar::-webkit-scrollbar,
+.custom-scrollbar-x::-webkit-scrollbar,
+.custom-scrollbar-y::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-track,
+.custom-scrollbar-x::-webkit-scrollbar-track,
+.custom-scrollbar-y::-webkit-scrollbar-track {
+  background: transparent;
+  border-radius: 9999px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb,
+.custom-scrollbar-x::-webkit-scrollbar-thumb,
+.custom-scrollbar-y::-webkit-scrollbar-thumb {
+  background: rgba(140, 140, 140, 0.4);
+  border-radius: 9999px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb:hover,
+.custom-scrollbar-x::-webkit-scrollbar-thumb:hover,
+.custom-scrollbar-y::-webkit-scrollbar-thumb:hover {
+  background: rgba(140, 140, 140, 0.7);
+}
+
+/* Dark mode palette */
+.dark .custom-scrollbar,
+.dark .custom-scrollbar-x,
+.dark .custom-scrollbar-y {
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+}
+
+.dark .custom-scrollbar::-webkit-scrollbar-thumb,
+.dark .custom-scrollbar-x::-webkit-scrollbar-thumb,
+.dark .custom-scrollbar-y::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.dark .custom-scrollbar::-webkit-scrollbar-thumb:hover,
+.dark .custom-scrollbar-x::-webkit-scrollbar-thumb:hover,
+.dark .custom-scrollbar-y::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.4);
+}

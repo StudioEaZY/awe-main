@@ -1,0 +1,22 @@
+{
+  "name": "adaptive-workspace-engine",
+  "version": "0.1.0",
+  "description": "Proof-of-concept React windowing/docking/tiling engine — VS Code / Blender-grade workspace management for web apps.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "bundle:single-file": "node build/bundle.js",
+    "test": "node build/test.js"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "vite": "^5.4.11"
+  }
+}

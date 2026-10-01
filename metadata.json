@@ -1,0 +1,8 @@
+{
+  "name": "Remix Desktop Layout Studio",
+  "description": "An advanced workspace engine testing PC-native docking panels, floating windows, resizable structures, and persistent custom user layouts in Web app environments.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

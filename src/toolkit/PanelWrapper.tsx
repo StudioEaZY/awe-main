@@ -1,0 +1,371 @@
+import React, { useRef, useMemo, useEffect, useState } from "react";
+import { Panel } from "./types";
+import { useWorkspace, PanelContext } from "./WorkspaceContext";
+import { globalPanelRegistry } from "./PanelRegistry";
+import { PanelHeaderComponent, UpperHeader } from "./PanelHeaders";
+import { PanelBody } from "./PanelBody";
+import { PanelHeader } from "./PanelHeader";
+import { PanelNestedContainer } from "./PanelNestedContainer";
+import { assertPanelInvariant, assertActionAllowed } from "./invariants";
+import { TabManager, reorderTabArray } from "./TabManager";
+import { PanelDragEvent } from "./touchSlop";
+
+export interface PanelWrapperProps {
+  panel: Panel;
+  children?: React.ReactNode;
+  Component?: React.ComponentType<any> | React.ReactNode;
+  onUndock: (
+    id: string,
+    clientX?: number,
+    clientY?: number,
+    width?: number,
+    height?: number,
+  ) => void;
+  onPopout?: (id: string, width?: number, height?: number) => void;
+  onToggleFullScreen?: (id: string) => void;
+  onToggleCollapse?: (id: string) => void;
+  onClose: (id: string) => void;
+  onDragStart?: (e: PanelDragEvent, panel: Panel) => void;
+  isFloatingOffset?: boolean;
+}
+
+export default function PanelWrapper({
+  panel,
+  children,
+  Component: componentProp,
+  onUndock,
+  onPopout,
+  onToggleFullScreen,
+  onToggleCollapse,
+  onClose,
+  onDragStart,
+  isFloatingOffset = false,
+}: PanelWrapperProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const { eventBus, spatialTracker, focusPanel, focusedPanelId } =
+    useWorkspace();
+  const isFocused = focusedPanelId === panel.id;
+  assertPanelInvariant(panel);
+
+  useEffect(() => {
+    if (containerRef.current) {
+      spatialTracker.registerPanel(
+        panel.id,
+        containerRef.current,
+        false,
+        panel.zone,
+        panel.parentId,
+      );
+    }
+    return () => {
+      spatialTracker.unregisterPanel(panel.id);
+    };
+  }, [panel.id, panel.zone, panel.parentId, spatialTracker]);
+
+  const handlePointerDown = (e: PanelDragEvent, panelOverride?: Panel) => {
+    focusPanel(panel.id);
+    if ((e.target as HTMLElement).closest(".panel-header-btn")) return;
+
+    if (onDragStart) {
+      onDragStart(e, panelOverride || panel);
+    }
+  };
+
+  const handleDoubleTabClick = (e: PanelDragEvent) => {
+    e.stopPropagation();
+    assertActionAllowed('undock', panel);
+    let rect;
+    if (containerRef.current) {
+      rect = containerRef.current.getBoundingClientRect();
+    }
+    onUndock(panel.id, e.clientX, e.clientY, rect?.width, rect?.height);
+  };
+
+  const handleUndockClick = () => {
+    assertActionAllowed('undock', panel);
+    let rect;
+    if (containerRef.current) {
+      rect = containerRef.current.getBoundingClientRect();
+    }
+    onUndock(panel.id, undefined, undefined, rect?.width, rect?.height);
+  };
+
+  const handlePopoutClick = () => {
+    if (!onPopout) return;
+    let rect;
+    if (containerRef.current) {
+      rect = containerRef.current.getBoundingClientRect();
+    }
+    onPopout(
+      panel.id,
+      Math.max(300, rect?.width || 320),
+      Math.max(200, rect?.height || 250),
+    );
+  };
+
+  const panelContextValue = useMemo(
+    () => ({
+      panelId: panel.id,
+      panelType: panel.type,
+      panel,
+      orientation: (
+        panel.variant === "core" || panel.variant === "window"
+          ? "vertical"
+          : panel.state?.orientation === "row" ||
+            panel.state?.orientation === "horizontal" ||
+            panel.zone === "bottom" ||
+            panel.zone === "center"
+            ? "horizontal"
+            : "vertical"
+      ) as 'vertical' | 'horizontal',
+      publish: (type: string, payload?: any) => {
+        eventBus.publish({ type, payload, sourcePanelId: panel.id });
+      },
+      subscribe: (type: string, handler: (payload: any) => void) => {
+        return eventBus.subscribe(type, (e) => handler(e.payload));
+      },
+      isFocused,
+      isCollapsed: panel.isCollapsed,
+      focus: () => focusPanel(panel.id),
+      toggleCollapse: () => onToggleCollapse && onToggleCollapse(panel.id),
+      updateWindowSize: () => {}, // Docked panels don't support explicit auto-resizing yet
+    }),
+    [
+      panel,
+      eventBus,
+      isFocused,
+      focusPanel,
+      onToggleCollapse,
+    ],
+  );
+
+  const Component = componentProp || panel.component || globalPanelRegistry.get(panel.type);
+
+  // Core Panels and Group Window Panels never allow orientation changes by design.
+  // They are strictly locked to vertical column flexbox layout pointing up.
+  const isOrientationLocked = panel.variant === "core" || panel.variant === "window";
+  const effectiveOrientation = isOrientationLocked ? "col" : (panel.state?.orientation || "col");
+
+  // If orientation is row, lower header is on the left
+  // If orientation is col, lower header is on the top
+  const tabPosition = isOrientationLocked
+    ? (panel.state?.tabPosition === "bottom" ? "bottom" : "top")
+    : panel.state?.tabPosition || (effectiveOrientation === "row" ? "left" : "top");
+
+  const handleLocation = isOrientationLocked
+    ? (panel.state?.handleLocation === "bottom" ? "bottom" : "top")
+    : panel.state?.handleLocation || "top";
+
+  const isVerticalTab = !isOrientationLocked && (tabPosition === "left" || tabPosition === "right");
+  const isVerticalHandle = !isOrientationLocked && (handleLocation === "left" || handleLocation === "right");
+  const isSide = !isOrientationLocked && (isVerticalTab || isVerticalHandle || effectiveOrientation === "row");
+  const headerLayout = isSide ? "row" : "col";
+
+  const containerFlexDirection: React.CSSProperties["flexDirection"] = isOrientationLocked
+    ? (tabPosition === "bottom" || handleLocation === "bottom" ? "column-reverse" : "column")
+    : tabPosition === "left" || (panel.variant === "window" && handleLocation === "left") || (effectiveOrientation === "row" && tabPosition !== "right" && handleLocation !== "right")
+      ? "row"
+      : tabPosition === "right" || (panel.variant === "window" && handleLocation === "right")
+        ? "row-reverse"
+        : tabPosition === "bottom" || (panel.variant === "window" && handleLocation === "bottom")
+          ? "column-reverse"
+          : "column";
+
+  const headerBorderClass = isOrientationLocked
+    ? (tabPosition === "bottom" || handleLocation === "bottom"
+        ? "border-t border-neutral-200 dark:border-neutral-800 w-full"
+        : "w-full")
+    : tabPosition === "left" || (panel.variant === "window" && handleLocation === "left") || (effectiveOrientation === "row" && tabPosition !== "right" && handleLocation !== "right")
+      ? "border-r border-neutral-200 dark:border-neutral-800 w-auto"
+      : tabPosition === "right" || (panel.variant === "window" && handleLocation === "right")
+        ? "border-l border-neutral-200 dark:border-neutral-800 w-auto"
+        : tabPosition === "bottom" || (panel.variant === "window" && handleLocation === "bottom")
+          ? "border-t border-neutral-200 dark:border-neutral-800 w-full"
+          : "w-full";
+
+  const category = globalPanelRegistry.getCategory(panel.type);
+  const childPanels = useWorkspace().panels.filter((p) => !p.floatingPos && p.parentId === panel.id);
+  const { actions, draggedPanel, zoningMode } = useWorkspace();
+
+  const isGroupingCategory = useMemo(() => {
+    // Window panel role is an explicit grouping container across all modes
+    if (category === 'window' || panel.variant === 'window') return true;
+    
+    // Core panels natively allow inward docking by design!
+    if (category === 'core' || panel.variant === 'core') return true;
+
+    // Selectively activate grouping capabilities for Standard panels based on Zoning Mode
+    if (zoningMode === 'eazy' && (category === 'standard' || panel.variant === 'standard')) return true;
+    if (zoningMode === 'classic' && (category === 'standard' || panel.variant === 'standard')) return false; 
+    
+    // Default fallback
+    return category === 'standard' || panel.variant === 'standard';
+  }, [category, panel.variant, zoningMode]);
+
+  const hideOriginalContent = Boolean(
+    (panel.state?.hideOriginalOnGroup || panel.variant === 'window') && childPanels.length > 0
+  );
+
+  const renderInnerContent = () => {
+    if (isGroupingCategory && childPanels.length > 0) {
+      return (
+        <PanelNestedContainer
+          panel={panel}
+          category={category}
+          childPanels={childPanels}
+          draggedPanel={draggedPanel}
+          hideOriginalContent={hideOriginalContent}
+          headerLayout={headerLayout}
+          isFloating={isFloatingOffset}
+          isFocused={isFocused}
+          Component={Component}
+          children={children}
+          onClose={onClose}
+          onUndock={actions.onUndockPanel}
+          onToggleFullScreen={actions.onToggleFullScreen}
+          onToggleCollapse={actions.onToggleCollapse}
+          onPopout={actions.onPopout}
+          onDragStart={actions.onPanelDragStart}
+          onDoubleClick={handleDoubleTabClick}
+        />
+      );
+    }
+
+    return (
+      <PanelBody
+        panel={panel}
+        Component={Component}
+        allowInwardDocking={isGroupingCategory}
+        draggedPanel={draggedPanel}
+      >
+        {children}
+      </PanelBody>
+    );
+  };
+
+  const handleSelectTab = (tabId: string) => {
+    actions.onUpdatePanel?.(panel.id, {
+      state: {
+        ...panel.state,
+        activeTabId: tabId,
+      },
+    });
+  };
+
+  const handleCloseTab = (tabId: string) => {
+    const tabs = TabManager.getTabs(panel);
+    const filtered = tabs.filter((t) => t.id !== tabId);
+    const nextActive = panel.state?.activeTabId === tabId ? (filtered[0]?.id || '') : panel.state?.activeTabId;
+    actions.onUpdatePanel?.(panel.id, {
+      state: {
+        ...panel.state,
+        tabs: filtered,
+        activeTabId: nextActive,
+        isTab: filtered.length > 0,
+      },
+    });
+  };
+
+  const handleReorderTabs = (fromIndex: number, toIndex: number) => {
+    const tabs = TabManager.getTabs(panel);
+    const reordered = reorderTabArray(tabs, fromIndex, toIndex);
+    actions.onUpdatePanel?.(panel.id, {
+      state: {
+        ...panel.state,
+        tabs: reordered,
+      },
+    });
+  };
+
+  return (
+    <PanelContext.Provider value={panelContextValue}>
+      <div
+        ref={containerRef}
+        data-panel-id={panel.id}
+        className="awe-leaf bg-white dark:bg-[#151515]"
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          height: "100%",
+          width: "100%",
+          overflow: "hidden",
+        }}
+        onPointerDownCapture={(e) => {
+          focusPanel(panel.id);
+          if ((e.target as HTMLElement).closest('[data-move-handle="true"]')) {
+            handlePointerDown(e);
+          }
+        }}
+      >
+        <UpperHeader
+          panel={panel}
+          isFloating={isFloatingOffset}
+          onClose={onClose}
+          onDragStart={handlePointerDown}
+          onDoubleClick={handleDoubleTabClick}
+          onContextMenu={(e) => actions.onPanelContextMenu?.(e, panel)}
+          onUndock={handleUndockClick}
+          onToggleFullScreen={onToggleFullScreen}
+          onPopout={onPopout}
+          onToggleCollapse={() => onToggleCollapse && onToggleCollapse(panel.id)}
+          isCollapsed={panel.isCollapsed}
+        />
+
+        <div
+          style={{
+            display: "flex",
+            flexDirection: containerFlexDirection,
+            flex: 1,
+            minHeight: 0,
+            minWidth: 0,
+          }}
+        >
+          {/* Master Lower Header: Header (Tabs) + Subheader (Handles) */}
+          <div
+            className={`flex shrink-0 ${headerBorderClass}`}
+          >
+            <PanelHeaderComponent
+              panel={(isGroupingCategory && childPanels.length > 0 && category === "standard") ? { ...panel, variant: "window" } : panel}
+              isFloating={isFloatingOffset}
+              isCollapsed={panel.isCollapsed || false}
+              isFocused={isFocused}
+              onMoveDragStart={handlePointerDown}
+              onDockDragStart={handlePointerDown}
+              onDoubleClick={handleDoubleTabClick}
+              onUndock={handleUndockClick}
+              onToggleFullScreen={onToggleFullScreen}
+              onPopout={onPopout}
+              toggleCollapse={() =>
+                onToggleCollapse && onToggleCollapse(panel.id)
+              }
+              onClose={onClose}
+              onSelectTab={handleSelectTab}
+              onCloseTab={handleCloseTab}
+              onReorderTabs={handleReorderTabs}
+              headerLayout={headerLayout}
+              minimalControls={zoningMode === 'eazy' || panel.state?.minimalControls}
+              onContextMenu={(e) => actions.onPanelContextMenu?.(e, panel)}
+            />
+          </div>
+
+          {/* Internal Panel Frame */}
+          {(!panel.isCollapsed ||
+            panel.collapseMode === "icon-only" ||
+            panel.collapseMode === "custom") && (
+            <div
+              style={{
+                flex: 1,
+                minHeight: 0,
+                minWidth: 0,
+                position: "relative",
+              }}
+              className="bg-white dark:bg-[#151515]"
+            >
+              {renderInnerContent()}
+            </div>
+          )}
+        </div>
+      </div>
+    </PanelContext.Provider>
+  );
+}
