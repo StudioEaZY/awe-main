@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import DevPill from './DevPill';
 import DevHubModal, { DevTab } from './DevHubModal';
+import { TouchSimulatorOverlay } from '../toolkit-extended/labs';
 
 interface DevRootProps {
   activeDemo: string;
@@ -49,6 +50,7 @@ export default function DevRoot({ activeDemo, onSwitchDemo, enabled = true }: De
 
   return (
     <>
+      <TouchSimulatorOverlay />
       <DevPill
         onOpenMenu={() => {
           setActiveTab('shortcuts');

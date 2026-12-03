@@ -1,4 +1,4 @@
-import { RegistryManagerPanel, RegistryLook } from '../toolkit-extended/lab_learn/registry-manager';
+import { RegistryManagerPanel, RegistryLook } from '../toolkit-extended/labs/registry-manager';
 import { useDemoApp } from '../DemoAppContext';
 import { usePanelContext, useWorkspace } from '../toolkit/WorkspaceContext';
 import { CommandDef, globalCommandRegistry } from '../toolkit/CommandRegistry';

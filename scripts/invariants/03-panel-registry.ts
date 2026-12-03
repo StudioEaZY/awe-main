@@ -63,6 +63,26 @@ export function runPanelRegistrySuite() {
       throw new Error('Failed to preserve metadata dictionary');
     }
   });
+
+  it('PanelRegistry supports single definition object overload: register(def)', () => {
+    const registry = new PanelRegistry();
+    const Component: any = () => null;
+    registry.register({
+      type: 'object-overload-panel',
+      title: 'Object Overload Panel',
+      component: Component,
+      category: 'standard',
+      source: 'developer',
+    });
+
+    const def = registry.getDefinition('object-overload-panel');
+    if (!def || def.title !== 'Object Overload Panel') {
+      throw new Error('Failed to register panel definition via single object overload');
+    }
+    if (registry.get('object-overload-panel') !== Component) {
+      throw new Error('Failed to resolve component registered via single object overload');
+    }
+  });
 }
 
 runIfDirect(import.meta.url, runPanelRegistrySuite);

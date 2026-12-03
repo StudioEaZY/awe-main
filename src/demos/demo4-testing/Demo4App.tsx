@@ -440,6 +440,8 @@ export default function Demo4App() {
         focusedPanelId={workspace.focusedPanelId}
         onStartResizing={workspace.onStartResizing}
         onPanelDragStart={workspace.handlePanelDragStart}
+        onArmDock={workspace.handleArmDock}
+        onCancelDock={workspace.handleCancelDock}
         onDropToZone={workspace.handleDropToZone}
         onDockFloatingPanel={workspace.handleDockFloatingPanel}
         onUndockPanel={workspace.handleUndockPanel}

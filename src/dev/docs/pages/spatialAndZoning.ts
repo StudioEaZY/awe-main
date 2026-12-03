@@ -34,6 +34,9 @@ All 6 zoning architectures are registered in \`globalZoningRegistry\` (\`/src/to
 
 - **Zero Hidden Allocations**: All filtering and boundary calculations occur with module-scoped helpers or visible arithmetic.
 - **Explicit Inward Docking**: Core panel bodies activate transparent hit-reactive drop overlays mapped via \`SpatialTracker\`.
+- **Armed Docking Illumination**: When a panel is armed via tap (\`togglePanelArm\`), drop targets (peripheral edges, splitters, and Core inward zones) are permanently illuminated with boundary highlights and Stack/Tab badges, enabling single-tap docking without requiring pointer hover.
+- **Desktop Mode vs. Touch Mode Parity**: Interaction is governed strictly by the workspace mode rather than device pointer type. In Desktop Mode (Touch Mode OFF), dragging the grip handle with mouse, pen, or touch directly initiates docking, while tapping/clicking within slop is a clean no-op that never arms. In Touch Mode (Touch Mode ON), tapping arms docking, un-armed dragging moves the window, and armed dragging executes live docking.
+- **Zero-Latency Drag Handoff**: Grip gestures hand off to docking drag with \`startImmediate = true\`, bypassing the secondary window deadzone gate for immediate 1-to-1 movement tracking.
     `
   },
   {

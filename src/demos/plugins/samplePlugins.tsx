@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Volume2, VolumeX, Play, Pause, Trash2, Cpu, CheckCircle2 } from 'lucide-react';
-import { AwePluginManifest, globalPluginManager } from '../../toolkit-extended/lab_learn/plugins';
+import { AwePluginManifest } from './PluginTypes';
+import { globalPluginManager } from './PluginManager';
 
 // --- Sample Panel 1: Audio Visualizer & Spectrum ---
 const AudioVisualizerPanel: React.FC = () => {

@@ -169,7 +169,9 @@ export const PanelHeader: React.FC<PanelHeaderProps> = ({
     );
   }
 
-  // Multi-tab Strip Rendering with Android Touch Slop recognition
+  // Multi-tab Strip Rendering with imperative 120Hz transform-based reordering.
+  // Same pattern as Splitter: direct pointer capture + DOM manipulation during
+  // gesture, single atomic state commit on drop. Zero React state churn during drag.
   const handleTabPointerDown = (index: number, e: React.PointerEvent) => {
     if (!isPrimaryPointer(e)) return;
     e.stopPropagation(); // prevent parent window drag capture
@@ -185,6 +187,66 @@ export const PanelHeader: React.FC<PanelHeaderProps> = ({
     const startY = e.clientY;
     let isSlopExceeded = false;
 
+    // Cached tab geometry: measured once on drag start, reused every pointermove.
+    // Avoids layout thrashing from repeated getBoundingClientRect calls during gesture.
+    let tabRects: DOMRect[] = [];
+    let tabElements: HTMLElement[] = [];
+    let currentTargetIndex = index;
+
+    const measureTabs = () => {
+      if (!stripRef.current) return;
+      tabElements = Array.from(stripRef.current.querySelectorAll('[role="tab"]'));
+      tabRects = tabElements.map(el => el.getBoundingClientRect());
+    };
+
+    // Imperatively apply CSS transforms to shift sibling tabs around the dragged tab.
+    // This runs at pointer frequency (120Hz) without any React setState calls.
+    const applyTransforms = (targetIdx: number) => {
+      if (targetIdx === currentTargetIndex) return;
+      currentTargetIndex = targetIdx;
+
+      const draggedRect = tabRects[index];
+      if (!draggedRect) return;
+
+      for (let i = 0; i < tabElements.length; i++) {
+        if (i === index) {
+          // The dragged tab itself: visual feedback only
+          continue;
+        }
+
+        const el = tabElements[i];
+        let offset = 0;
+
+        if (index < targetIdx) {
+          // Dragging right/down: tabs between (index, targetIdx] shift left/up
+          if (i > index && i <= targetIdx) {
+            offset = isVertical
+              ? -(draggedRect.height)
+              : -(draggedRect.width);
+          }
+        } else {
+          // Dragging left/up: tabs between [targetIdx, index) shift right/down
+          if (i >= targetIdx && i < index) {
+            offset = isVertical
+              ? draggedRect.height
+              : draggedRect.width;
+          }
+        }
+
+        const axis = isVertical ? `0, ${offset}px, 0` : `${offset}px, 0, 0`;
+        el.style.transform = offset !== 0 ? `translate3d(${axis})` : '';
+        el.style.transition = 'transform 150ms cubic-bezier(0.2, 0, 0, 1)';
+      }
+    };
+
+    // Clear all imperative styles from tab elements
+    const clearTransforms = () => {
+      for (const el of tabElements) {
+        el.style.transform = '';
+        el.style.transition = '';
+      }
+    };
+
     const onPointerMove = (moveEv: PointerEvent) => {
       const dx = moveEv.clientX - startX;
       const dy = moveEv.clientY - startY;
@@ -192,20 +254,31 @@ export const PanelHeader: React.FC<PanelHeaderProps> = ({
       if (!isSlopExceeded) {
         if (hasExceededTouchSlop(dx, dy, slop)) {
           isSlopExceeded = true;
+          measureTabs();
           setDraggingTabIndex(index);
         }
       }
 
-      if (isSlopExceeded && stripRef.current) {
-        // Universal hover target detection for mouse, pen, and touch
-        const targetEl = document.elementFromPoint(moveEv.clientX, moveEv.clientY)?.closest('[role="tab"]');
-        if (targetEl && stripRef.current.contains(targetEl)) {
-          const tabElements = Array.from(stripRef.current.querySelectorAll('[role="tab"]'));
-          const targetIndex = tabElements.indexOf(targetEl as HTMLElement);
-          if (targetIndex !== -1 && targetIndex !== index) {
-            setDragOverIndex(targetIndex);
+      if (isSlopExceeded && tabRects.length > 0) {
+        // Calculate target index from cursor position relative to tab midpoints
+        const cursor = isVertical ? moveEv.clientY : moveEv.clientX;
+        let newTarget = index;
+
+        for (let i = 0; i < tabRects.length; i++) {
+          if (i === index) continue;
+          const rect = tabRects[i];
+          const mid = isVertical
+            ? rect.top + rect.height / 2
+            : rect.left + rect.width / 2;
+
+          if (index < i && cursor > mid) {
+            newTarget = i;
+          } else if (index > i && cursor < mid) {
+            newTarget = Math.min(newTarget, i);
           }
         }
+
+        applyTransforms(newTarget);
       }
     };
 
@@ -217,22 +290,20 @@ export const PanelHeader: React.FC<PanelHeaderProps> = ({
 
     const onPointerUp = () => {
       cleanup();
+      clearTransforms();
 
-      setDraggingTabIndex((currentIndex) => {
-        if (currentIndex !== null) {
-          setDragOverIndex((targetIndex) => {
-            if (targetIndex !== null && targetIndex !== currentIndex) {
-              if (onReorderTabs) {
-                onReorderTabs(currentIndex, targetIndex);
-              } else {
-                TabManager.reorder(panel, currentIndex, targetIndex);
-              }
-            }
-            return null;
-          });
+      const finalTarget = currentTargetIndex;
+      if (isSlopExceeded && finalTarget !== index) {
+        // Single atomic commit of the final reordered index
+        if (onReorderTabs) {
+          onReorderTabs(index, finalTarget);
+        } else {
+          TabManager.reorder(panel, index, finalTarget);
         }
-        return null;
-      });
+      }
+
+      setDraggingTabIndex(null);
+      setDragOverIndex(null);
     };
 
     window.addEventListener("pointermove", onPointerMove);
@@ -278,11 +349,6 @@ export const PanelHeader: React.FC<PanelHeaderProps> = ({
             role="tab"
             aria-selected={isCurrentActive}
             onPointerDown={(e) => handleTabPointerDown(idx, e)}
-            onMouseEnter={() => {
-              if (draggingTabIndex !== null && draggingTabIndex !== idx) {
-                setDragOverIndex(idx);
-              }
-            }}
             onClick={(e) => handleSelect(tab.id, e)}
             onContextMenu={(e) => {
               if (onContextMenu) {

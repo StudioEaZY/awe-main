@@ -83,3 +83,21 @@ When a floating modal (e.g. `RegistryManagerPanel` or custom tool overlays) expo
    - Dispatch `workspace.handlePanelDragStart(e, floatingPanel)`.
 3. **Continuous Drag Tracking**: Because the panel is now present in `workspace.panels`, `WorkspaceLayout`'s floating window engine continues rendering the window body, tracks the mouse position, illuminates live drop zones, and docks into the chosen target without visual flicker or disappearance.
 
+---
+
+## 6. Armed Docking & 1-Tap Arming Lifecycle
+
+To provide ergonomic docking across both high-precision mouse input and touchscreens without accidental drags or long-press timer delays, AWE implements the **Armed Docking Mode**:
+
+1. **Step I: Tap-to-Arm (`togglePanelArm` / `onArmDock`)**:
+   - Tapping the grip handle (`PanelHandle`) of any panel (floating or docked) immediately toggles its armed state without requiring prior window focus.
+   - The engine lights up the panel with an active sky-blue indicator ring (`ring-2 ring-sky-400 animate-pulse`).
+   - All valid drop targets across the entire workspace (peripheral edge zones, split dividers, and Core panel inward zones) are permanently illuminated with visible boundaries and Stack/Tab badges (`showInwardZones = true`).
+2. **Step II: Tap-to-Commit or Tap-to-Dismiss**:
+   - Tapping any illuminated drop zone instantly commits the docking operation into that target.
+   - Tapping the grip again, tapping the panel body, clicking the indicator X, or tapping outside the window cleanly cancels and disarms without mutating layout.
+   - An `armTimestampRef` (150ms window) ensures the tap that armed the panel cannot accidentally self-cancel upon release.
+3. **Step III: Direct Drag Continuation (`startImmediate`)**:
+   - When a user touches the grip and moves beyond the touch slop threshold, the header immediately transitions to active spatial dock-dragging with `startImmediate = true`, bypassing secondary deadzone checks for 0ms tracking latency.
+
+

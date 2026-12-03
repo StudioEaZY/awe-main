@@ -2,6 +2,7 @@ import React from 'react';
 import { Panel } from '../../toolkit/types';
 import { PanelHandle } from '../../toolkit/PanelHandle';
 import { PanelDragEvent } from '../../toolkit/touchSlop';
+import { getHostDragRegionAttributes } from '../../toolkit/platform';
 import { useTouchHoldGesture, TouchSafeCloseButton } from '../touch-mode';
 
 export interface CircleTopHeaderProps {
@@ -43,7 +44,7 @@ export const CircleTopHeader: React.FC<CircleTopHeaderProps> = ({
   return (
     <div
       data-move-handle="true"
-      data-tauri-drag-region
+      {...getHostDragRegionAttributes(true)}
       onPointerDown={(e) => {
         const target = e.target as HTMLElement;
         if (!target.closest('.window-control-btn') && !target.closest('[data-dock-handle="true"]')) {

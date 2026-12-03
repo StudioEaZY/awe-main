@@ -37,6 +37,7 @@ export default function PlatformWindowControls({
   if (config.useTrafficLights) {
     return (
       <div 
+        data-awe-no-drag="true"
         className="flex items-center gap-2 group/traffic py-1 select-none"
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
@@ -97,6 +98,7 @@ export default function PlatformWindowControls({
   // ---------------------------------------------------------------------------
   return (
     <div 
+      data-awe-no-drag="true"
       className="flex items-stretch h-full select-none -my-2 -mr-3"
       role="group"
       aria-label="Window Controls"

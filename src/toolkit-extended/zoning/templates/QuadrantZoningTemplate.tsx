@@ -12,8 +12,8 @@ function isDockedPanel(p: Panel): boolean {
 /**
  * QuadrantZoningTemplate: 2x2 Grid Split Layout Recipe.
  * 
- * Perfect for 4-view CAD/3D workspaces (Top, Front, Side, Perspective)
- * or 4-way dashboard monitoring. Demonstrates fixed-grid spatial layouts.
+ * Symmetric 4-quadrant layout with NW, NE, SW, and SE drop targets.
+ * Suitable for multi-view workspaces, comparison displays, or 4-way dashboard monitoring.
  */
 export default function QuadrantZoningTemplate(props: ZoningComponentProps) {
   const { actions } = useWorkspace();

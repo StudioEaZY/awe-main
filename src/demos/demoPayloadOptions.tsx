@@ -1,6 +1,6 @@
 import React from 'react';
 import { SquareDashed, Code, Terminal, MonitorPlay, Layers, FileJson, PenTool } from 'lucide-react';
-import { PayloadOption } from '../toolkit-extended/lab_learn/panel-creator/PanelCreatorModal';
+import { PayloadOption } from '../toolkit-extended/labs/panel-creator/PanelCreatorModal';
 
 export const DEMO_PAYLOAD_OPTIONS: PayloadOption[] = [
   { id: 'empty', title: 'Empty', description: 'A blank drop target', icon: <SquareDashed size={16} />, registryType: 'template-core' },

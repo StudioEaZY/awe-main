@@ -98,3 +98,26 @@
     will-change: auto !important;
   }
 }
+
+/* ==========================================================================
+   5. HOST WINDOW DRAG REGIONS (Electron & CEF CefDragHandler::OnDraggableRegionsChanged)
+   ========================================================================== */
+
+[data-awe-css-drag-region="true"] {
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+
+[data-awe-css-drag-region="true"] button,
+[data-awe-css-drag-region="true"] a,
+[data-awe-css-drag-region="true"] input,
+[data-awe-css-drag-region="true"] select,
+[data-awe-css-drag-region="true"] textarea,
+[data-awe-css-drag-region="true"] [role="button"],
+[data-awe-css-drag-region="true"] [data-dock-handle="true"],
+[data-awe-css-drag-region="true"] [data-awe-no-drag="true"],
+[data-awe-css-drag-region="true"] .window-control-btn,
+[data-awe-css-drag-region="true"] .panel-header-btn {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}

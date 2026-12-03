@@ -1,6 +1,7 @@
 import React from 'react';
 import { Panel } from '../../toolkit/types';
-import { HeaderProps } from '../../toolkit/PanelHeaders';
+import { HeaderProps, registerHeaderVariant, unregisterHeaderVariant } from '../../toolkit/PanelHeaders';
+import { ControlButtonId } from '../../toolkit/PanelControls';
 
 export type ExtendedControlHost = 'titlebar' | 'subheader' | 'header' | 'grip' | 'none';
 
@@ -16,6 +17,8 @@ export interface HeaderVariantDefinition {
   hasHeader?: boolean;
   /** Explicit control host primitive override */
   controlHost?: ExtendedControlHost;
+  /** Optional allowed control buttons list */
+  controlFilter?: ControlButtonId[];
   /** Custom renderer component */
   render?: (props: HeaderProps) => React.ReactNode;
 }
@@ -33,11 +36,11 @@ export type HeaderRegistryListener = (event: HeaderRegistryEvent) => void;
 /**
  * HeaderRegistry (Toolkit Extended)
  * Catalog of extended header layout variants and resolution presets.
- * Isolated in Extended so Core remains 100% baremetal and variant-agnostic.
+ * Pre-registers Decoupled (Default), Unified, Compact-Unified, and Tab-First variants.
  */
 export class HeaderRegistry {
   private registry = new Map<string, HeaderVariantDefinition>();
-  private defaultVariant: string = 'default';
+  private defaultVariant: string = 'decoupled';
   private listeners = new Set<HeaderRegistryListener>();
 
   constructor() {
@@ -54,23 +57,50 @@ export class HeaderRegistry {
   }
 
   private registerBuiltins() {
+    // 1. Decoupled Desktop Header (The Default 4-tier structural model)
     this.register({
-      id: 'default',
-      name: 'Default Desktop Header',
-      description: 'Standard desktop pipeline: Titlebar when floating, Subheader when docked.',
+      id: 'decoupled',
+      name: 'Decoupled Desktop Header',
+      description: 'Strict 4-tier hierarchy: Titlebar (floating OS drag) + Header (tabs) + Subheader (handle/tools).',
       hasTitlebar: true,
       hasSubheader: true,
       hasHeader: true,
     });
+
+    // Alias 'default' to 'decoupled' for backward compatibility
+    this.register({
+      id: 'default',
+      name: 'Default Desktop Header',
+      description: 'Alias to Decoupled Desktop Header.',
+      hasTitlebar: true,
+      hasSubheader: true,
+      hasHeader: true,
+    });
+
+    // 2. Unified Standard Header (Single row)
     this.register({
       id: 'unified',
-      name: 'Unified Compact Bar',
-      description: 'Single compact 24px toolbar combining move drag, handle docking trigger, and title.',
+      name: 'Unified Standard Bar',
+      description: 'Single unified strip combining move drag, handle docking trigger, title, and dynamic controls.',
+      hasTitlebar: false,
+      hasSubheader: true,
+      hasHeader: true,
+      controlHost: 'subheader',
+      controlFilter: ['close'],
+    });
+
+    // 3. Compact Unified Header
+    this.register({
+      id: 'compact-unified',
+      name: 'Compact Unified Bar',
+      description: 'Ultra-compact 24px toolbar with minimal footprint.',
       hasTitlebar: false,
       hasSubheader: true,
       hasHeader: true,
       controlHost: 'subheader',
     });
+
+    // 4. Tab-First Header
     this.register({
       id: 'tab-first',
       name: 'Tab-First Header',
@@ -81,6 +111,17 @@ export class HeaderRegistry {
       controlHost: 'header',
     });
     this.register({
+      id: 'tabfirst',
+      name: 'Tab-First Header (Alias)',
+      description: 'Alias to tab-first header.',
+      hasTitlebar: false,
+      hasSubheader: false,
+      hasHeader: true,
+      controlHost: 'header',
+    });
+
+    // 5. App Shell
+    this.register({
       id: 'app-shell',
       name: 'App Shell Container',
       description: 'Dedicated root application shell. Suppresses internal panel headers.',
@@ -90,6 +131,8 @@ export class HeaderRegistry {
       controlHost: 'none',
       render: () => null,
     });
+
+    // 6. Custom Bespoke
     this.register({
       id: 'custom',
       name: 'Custom Bespoke Header',
@@ -100,6 +143,8 @@ export class HeaderRegistry {
       controlHost: 'none',
       render: () => null,
     });
+
+    // 7. Headless / None
     this.register({
       id: 'none',
       name: 'Headless / No Header',
@@ -114,12 +159,16 @@ export class HeaderRegistry {
 
   public register(def: HeaderVariantDefinition): void {
     this.registry.set(def.id, def);
+    if (def.render) {
+      registerHeaderVariant(def.id, def.render);
+    }
     this.notify({ type: 'register', variantId: def.id, variant: def });
   }
 
   public unregister(id: string): void {
     const variant = this.registry.get(id);
     this.registry.delete(id);
+    unregisterHeaderVariant(id);
     this.notify({ type: 'unregister', variantId: id, variant });
   }
 

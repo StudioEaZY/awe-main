@@ -2,6 +2,7 @@ import React from 'react';
 import { Panel } from '../../toolkit/types';
 import { PanelHandle } from '../../toolkit/PanelHandle';
 import { PanelDragEvent } from '../../toolkit/touchSlop';
+import { getHostDragRegionAttributes } from '../../toolkit/platform';
 import { useTouchHoldGesture, TouchSafeCloseButton } from '../touch-mode';
 
 export interface CircleCenterHubProps {
@@ -43,7 +44,7 @@ export const CircleCenterHub: React.FC<CircleCenterHubProps> = ({
   return (
     <div
       data-move-handle="true"
-      data-tauri-drag-region
+      {...getHostDragRegionAttributes(true)}
       style={{
         width: `${hubSize}px`,
         height: `${hubSize}px`,

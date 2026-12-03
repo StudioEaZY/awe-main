@@ -1,13 +1,15 @@
 import React, { useEffect } from 'react';
 import { globalCommandRegistry } from '../../toolkit/CommandRegistry';
-import { globalSystemRegistry } from '../../toolkit-extended/lab_learn/systems/SystemRegistry';
+import { globalSystemRegistry } from '../../toolkit-extended/labs/system-switcher';
 import { globalGripRegistry } from '../../toolkit/GripRegistry';
 import { globalContextMenuRegistry } from '../../toolkit-extended/ContextMenuRegistry';
 import { globalHeaderRegistry } from '../../toolkit-extended/headers';
 import { registerSharedPanels } from '../shared-registry';
 import { registerDefaultCommands } from '../../toolkit-extended/defaultCommands';
-import { registerLabLearnCommands } from '../../toolkit-extended/lab_learn/labCommands';
+import { registerLabLearnCommands } from '../../toolkit-extended/labs/labCommands';
 import { ExtendedUnifiedHeader, ExtendedCustomHeader } from '../../toolkit-extended/ExtendedHeaders';
+import { useCommandDispatcher } from '../../toolkit-extended';
+import { registerCyberHudExperiment, CyberHudHeader } from './experimental';
 import { EventBus } from '../../toolkit/EventBus';
 import { Panel } from '../../types';
 
@@ -26,6 +28,9 @@ export function useDemoHotkeys({
   setPanels,
   onLog,
 }: UseDemoHotkeysProps) {
+  // Mount headless keyboard dispatcher for canonical shortcuts (Ctrl+Alt+R, Alt+Shift+P, etc.)
+  useCommandDispatcher({ enabled: true });
+
   // Mount initial registries and command definitions
   useEffect(() => {
     registerSharedPanels();
@@ -45,15 +50,22 @@ export function useDemoHotkeys({
       id: 'unified',
       name: 'Unified Compact Bar (EaZY)',
       description: 'Clean compact 28px toolbar combining move drag, handle docking trigger, latent tabs, and title.',
+      hasTitlebar: false,
+      controlHost: 'subheader',
+      controlFilter: ['close'],
       render: (props) => <ExtendedUnifiedHeader {...props} minimalControls={true} />,
     });
     globalHeaderRegistry.register({
       id: 'custom',
       name: 'Custom Bespoke Header (EaZY)',
       description: 'Clean single-row custom panel header without tab strip.',
+      hasTitlebar: false,
+      controlHost: 'subheader',
+      controlFilter: ['close'],
       render: (props) => <ExtendedCustomHeader {...props} minimalControls={true} />,
     });
     globalHeaderRegistry.setDefaultVariant('unified');
+    registerCyberHudExperiment();
 
     onLog('Desktop Workspace Shell loaded. Unified State Engine mounted.', 'success');
 
@@ -153,6 +165,41 @@ export function useDemoHotkeys({
         onLog('Spawned Radial Action Dial (touch-optimized circular panel)', 'success');
       },
     });
+
+    globalCommandRegistry.register({
+      id: 'awe.panel.create-cyber-hud',
+      aliases: ['cmd:create-cyber-hud', 'cmd:spawn-cyber-hud'],
+      name: 'Spawn Cyber HUD Experiment',
+      information: 'Spawns an experimental third-party floating Cyberpunk HUD panel with a bespoke header variant',
+      shortcut: 'Ctrl+Alt+H',
+      plugin: 'Workspace',
+      type: 'Command',
+      icon: 'zap',
+      handler: () => {
+        workspaceRef.current.handleCreatePanel({
+          title: '⚡ QUANTUM HUD [EX-01]',
+          type: 'cyber-hud-diagnostics',
+          variant: 'standard',
+          headerVariant: 'cyber-hud',
+          headerComponent: CyberHudHeader,
+          zone: 'floating',
+          floatingPos: {
+            x: 420 + Math.random() * 40,
+            y: 120 + Math.random() * 40,
+            width: 360,
+            height: 340,
+            zIndex: 670,
+          },
+          state: {
+            suppressTitlebar: true,
+            controlHost: 'subheader',
+            controlFilter: ['close', 'fullscreen'],
+          },
+        });
+        onLog('Spawned Cyber HUD Experiment (Third-party custom header variant)', 'success');
+      },
+    });
+
     globalCommandRegistry.register({
       id: 'awe.system.switch.1',
       name: 'System 1',

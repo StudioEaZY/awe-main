@@ -5,7 +5,7 @@ import Demo3App from './demos/demo3-eazy/Demo3App';
 import Demo4App from './demos/demo4-testing/Demo4App';
 import { DevRoot } from './dev';
 import { useViewController } from './hooks/useViewController';
-import { TouchModeProvider } from './toolkit-extended/touch-mode';
+import { TouchModeProvider, RadialHoldIndicator } from './toolkit-extended/touch-mode';
 import { GlobalMenuBar } from './toolkit-extended/platform';
 import { globalPlatformRegistry, PlatformConfig } from './toolkit/platform';
 
@@ -41,6 +41,9 @@ export default function App() {
           {activeDemo === 'demo4' && <Demo4App />}
         </main>
       </div>
+
+      {/* Touch Hold Visualizer Ring */}
+      <RadialHoldIndicator />
 
       {/* 3. 1-STOP-SHOP DEVELOPMENT SUITE (Single component, zero coupling with engine layers) */}
       <DevRoot activeDemo={activeDemo} onSwitchDemo={switchDemo} />

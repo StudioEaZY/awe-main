@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { useWorkspace } from "../toolkit/WorkspaceContext";
+import { useWorkspaceActions } from "../toolkit/WorkspaceContext";
 import { HeaderProps } from "../toolkit/PanelHeaders";
 import { PanelContextMenu, ContextMenuActions } from "./PanelContextMenu";
 
@@ -11,7 +11,7 @@ export function HotspotContextMenu({
   headerProps: HeaderProps;
 }) {
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null);
-  const { actions } = useWorkspace();
+  const actions = useWorkspaceActions();
 
   const handleContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();

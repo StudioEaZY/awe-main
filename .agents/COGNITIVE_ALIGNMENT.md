@@ -28,22 +28,23 @@ The dependency levels are strictly directional and never change:
 * **Strict Rule**: ZERO demo-specific bloat, ZERO hardcoded panel names (e.g. `'toolbar'`, `'quick-actions'`), ZERO hardcoded presets or localStorage keys, and ZERO opinionated menu bars.
 
 ### 2. Toolkit Extended (`/src/toolkit-extended/`)
-* **Role**: Rapid developer empowerment. Allows any developer to take the AWE toolkit and be up and running in a matter of minutes with ready-to-use compositions.
+* **Role**: Rapid developer empowerment. Allows any developer to take the AWE layout toolkit and be up and running in a matter of minutes with production-ready UI compositions, chrome, and headers.
 * **Contains**:
-  * Reference header compositions: `ExtendedRichHeader`.
-  * Contextual action menus: `HotspotContextMenu`.
+  * Production header variants: `UnifiedDesktopHeader`, `DecoupledDesktopHeader`, `TabFirstDesktopHeader`.
+  * Contextual action menus: `HotspotContextMenu`, `PanelContextMenu`.
   * Shell wrappers: `AppFrame`.
-  * Control bars & tools: `LayoutBar`, `PanelCreatorModal`.
-* **Strict Rule**: Extended MUST NOT contain opinionated hardcoding (e.g., hardcoded panel IDs or domain coupling). All components must accept configurable props and options.
-* **🧪 Extension Incubation Rule**:
-  * If Extended needs to develop a feature that is not currently part of Core, it requires verification.
-  * It MUST be separated into its own designated folder inside Extended (e.g. `/src/toolkit-extended/experiments/` or `/src/toolkit-extended/proposals/`).
-  * The agent MUST explicitly report it back in the conversation reply when done.
-  * This allows the user to review the incubated feature, evaluate whether it should be kept, discarded, or graduated directly into Core.
+  * Chrome primitives: `CollapseLine`, `ExtendedPanelHandle`.
+  * Persistence & touch: `LocalStoragePersistenceAdapter`, `touchFeedback`.
+* **Strict Scope Rule**: Extended is strictly UI/UX layout, chrome, and windowing. It MUST NOT contain backend runtimes, app-specific business logic, or extension/plugin loaders. (Plugin systems belong in `/src/demos/plugins/`).
+* **🧪 The Labs Subsystem (`/src/toolkit-extended/labs/`)**:
+  * Home for developer diagnostics, live system switchers (`system-switcher/`), visual registry managers (`registry-manager/`), touch simulators (`touch-simulator/`), mock creators (`panel-creator/`), and incubators (`experiments/`, `proposals/`).
+  * **Strict Isolation Invariant**: Production code in Core and Extended must NEVER import from `labs/`.
+  * If Extended incubates a feature not currently part of Core, it MUST reside in `/src/toolkit-extended/labs/experiments/` or `/src/toolkit-extended/labs/proposals/` and be reported in the turn reply.
 
 ### 3. Demos Layer (`/src/demos/` & `/src/panels/`)
-* **Central Panels (`/src/panels/`)**: Holds the domain-specific panels (e.g. 15 studio panels + 2 floating panels) used by the demo applications.
+* **Central Panels (`/src/panels/`)**: Holds the domain-specific panels used by the demo applications.
 * **Demos (`/src/demos/`)**: Configure the core engine to render demo workflows (e.g. Classic zoning, EaZY zoning).
+* **Application Architecture Showcases**: Host-level features (such as extension managers in `/src/demos/plugins/`) live strictly here.
 * **Rule**: All domain logic, mockup content, and preset layouts live here.
 
 ---

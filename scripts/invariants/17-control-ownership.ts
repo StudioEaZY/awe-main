@@ -127,6 +127,33 @@ export function runControlOwnershipSuite() {
     unsubscribe();
     globalHeaderRegistry.unregister('test-custom-ext');
   });
+
+  it('Core: Floating panel with controlHost "subheader" renders controls on subheader', () => {
+    const subheaderFloating: Panel = {
+      id: 'custom-sub-floating',
+      title: 'Subheader Floating Panel',
+      type: 'custom',
+      zone: 'floating',
+      variant: 'standard',
+      state: {
+        controlHost: 'subheader',
+      },
+    };
+
+    if (!shouldHostRenderButtons(subheaderFloating, 'subheader', true)) {
+      throw new Error('Expected subheader to render controls when controlHost is subheader even if floating');
+    }
+  });
+
+  it('Extended HeaderRegistry: Unified variant pre-registers controlFilter with close button only', () => {
+    const unifiedDef = globalHeaderRegistry.get('unified');
+    if (!unifiedDef) {
+      throw new Error('Expected unified header variant to be registered');
+    }
+    if (!unifiedDef.controlFilter || unifiedDef.controlFilter.length !== 1 || unifiedDef.controlFilter[0] !== 'close') {
+      throw new Error(`Expected unified controlFilter to be ['close'], got: ${JSON.stringify(unifiedDef.controlFilter)}`);
+    }
+  });
 }
 
 runIfDirect('17-control-ownership', runControlOwnershipSuite);

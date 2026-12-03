@@ -145,17 +145,21 @@ export function createPopoutChannel(channelName: string = DEFAULT_CHANNEL_NAME):
         event,
       };
 
-      // Publish via BroadcastChannel
+      let delivered = false;
+
+      // 1. Publish via BroadcastChannel (zero-copy memory IPC across windows)
       if (broadcastChannel) {
         try {
           broadcastChannel.postMessage(envelope);
+          delivered = true;
         } catch {
           // Fall back to storage if postMessage fails
         }
       }
 
-      // Publish via LocalStorage fallback
-      if (typeof window !== 'undefined' && window.localStorage) {
+      // 2. Publish via LocalStorage fallback ONLY when BroadcastChannel is unsupported or failed.
+      // Eliminates synchronous disk I/O on continuous mouse drag events (e.g. CROSS_DOCK_DRAG_MOVE).
+      if (!delivered && typeof window !== 'undefined' && window.localStorage) {
         try {
           window.localStorage.setItem(`${channelName}_event`, JSON.stringify(envelope));
         } catch {

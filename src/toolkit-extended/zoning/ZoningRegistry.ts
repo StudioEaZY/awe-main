@@ -115,12 +115,12 @@ export class ZoningRegistry {
       id: 'quadrant-grid',
       name: 'Quadrant 2x2 Grid Template',
       category: 'template',
-      description: '2x2 grid split layout with 4-corner drop targets (NW, NE, SW, SE). Ideal for CAD / 3D quad-viewports.',
+      description: '2x2 symmetric grid split layout with 4-corner drop targets (NW, NE, SW, SE). Suitable for multi-view monitoring, quad-viewports, and comparison grids.',
       component: QuadrantZoningTemplate,
       metadata: {
         author: 'AWE Recipe Library',
         version: '1.0.0',
-        tags: ['template', 'recipe', '2x2-grid', 'cad-viewport'],
+        tags: ['template', 'recipe', '2x2-grid', 'quadrant', 'multi-view'],
       },
     });
 
@@ -128,12 +128,12 @@ export class ZoningRegistry {
       id: 'horizontal-strip',
       name: 'Horizontal Strip Timeline Template',
       category: 'template',
-      description: 'Multi-tier horizontal strip model with top stage and stacked horizontal lanes. Ideal for DAWs and video timelines.',
+      description: 'Multi-tier split layout with primary top container and stacked horizontal lanes (e.g. for event timelines, telemetry tracks, audio tracks, or queue monitors).',
       component: HorizontalStripZoningTemplate,
       metadata: {
         author: 'AWE Recipe Library',
         version: '1.0.0',
-        tags: ['template', 'recipe', 'timeline', 'audio-daw', 'video-editor'],
+        tags: ['template', 'recipe', 'horizontal-split', 'multi-tier', 'timeline'],
       },
     });
 
@@ -141,12 +141,12 @@ export class ZoningRegistry {
       id: 'floating-canvas',
       name: 'Floating Canvas & Pin Rails Template',
       category: 'template',
-      description: 'Spatial unconstrained canvas layout with perimeter magnetic docking pins and snap guides. Ideal for node graphs and whiteboards.',
+      description: 'Spatial unconstrained canvas layout with perimeter magnetic docking pins and snap guides (e.g. for node graphs, flowcharts, or whiteboards).',
       component: FloatingCanvasZoningTemplate,
       metadata: {
         author: 'AWE Recipe Library',
         version: '1.0.0',
-        tags: ['template', 'recipe', 'spatial-canvas', 'node-graph', 'magnetic-pins'],
+        tags: ['template', 'recipe', 'spatial-canvas', 'floating-canvas', 'magnetic-pins'],
       },
     });
   }

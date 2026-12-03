@@ -5,7 +5,7 @@ import PanelWrapper from './PanelWrapper';
 import FloatingWindow from './FloatingWindow';
 import { EventBus } from './EventBus';
 import { SpatialTracker } from './SpatialTracker';
-import { WorkspaceContext } from './WorkspaceContext';
+import { WorkspaceContext, WorkspaceActionsContext } from './WorkspaceContext';
 import { globalPanelRegistry } from './PanelRegistry';
 import { globalCommandRegistry } from './CommandRegistry';
 import EaZYZoning from './zoning/EaZYZoning';
@@ -36,6 +36,7 @@ export interface WorkspaceLayoutProps {
   onUpdateFloatingPos: (id: string, updates: { x: number; y: number; width?: number; height?: number }) => void;
   onClosePanel: (id: string) => void;
   onCancelDock?: (reason?: string) => void;
+  onArmDock?: (panel: Panel | null) => void;
   onUpdatePanel?: (id: string, updates: Partial<Panel>) => void;
   onPanelContextMenu?: (e: React.MouseEvent, panel: Panel) => void;
   eventBus?: EventBus;
@@ -58,6 +59,39 @@ export default function WorkspaceLayout({
   const eventBus = propEventBus || fallbackBus;
   const [spatialTracker] = useState(() => new SpatialTracker(eventBus));
   
+  const actions = useMemo(() => ({
+    onStartResizing: props.onStartResizing || (() => {}),
+    onPanelDragStart: props.onPanelDragStart,
+    onDropToZone: props.onDropToZone,
+    onDockFloatingPanel: props.onDockFloatingPanel,
+    onUndockPanel: props.onUndockPanel,
+    onPopout: props.onPopout,
+    onToggleFullScreen: props.onToggleFullScreen,
+    onToggleCollapse: props.onToggleCollapse,
+    onUpdateFloatingPos: props.onUpdateFloatingPos,
+    onClosePanel: props.onClosePanel,
+    onCancelDock: props.onCancelDock,
+    onArmDock: props.onArmDock || (props as any).handleArmDock,
+    onUpdatePanel: props.onUpdatePanel,
+    onPanelContextMenu: props.onPanelContextMenu,
+  }), [
+    props.onStartResizing,
+    props.onPanelDragStart,
+    props.onDropToZone,
+    props.onDockFloatingPanel,
+    props.onUndockPanel,
+    props.onPopout,
+    props.onToggleFullScreen,
+    props.onToggleCollapse,
+    props.onUpdateFloatingPos,
+    props.onClosePanel,
+    props.onCancelDock,
+    props.onArmDock,
+    (props as any).handleArmDock,
+    props.onUpdatePanel,
+    props.onPanelContextMenu,
+  ]);
+
   const workspaceContextValue = useMemo(() => ({
     zoningMode,
     tabPosition: tabPosition || defaultTabPosition || 'top',
@@ -68,22 +102,19 @@ export default function WorkspaceLayout({
     focusedPanelId: props.focusedPanelId,
     draggedPanel: props.draggedPanel,
     panels: props.panels,
-    actions: {
-      onStartResizing: props.onStartResizing || (() => {}),
-      onPanelDragStart: props.onPanelDragStart,
-      onDropToZone: props.onDropToZone,
-      onDockFloatingPanel: props.onDockFloatingPanel,
-      onUndockPanel: props.onUndockPanel,
-      onPopout: props.onPopout,
-      onToggleFullScreen: props.onToggleFullScreen,
-      onToggleCollapse: props.onToggleCollapse,
-      onUpdateFloatingPos: props.onUpdateFloatingPos,
-      onClosePanel: props.onClosePanel,
-      onCancelDock: props.onCancelDock,
-      onUpdatePanel: props.onUpdatePanel,
-      onPanelContextMenu: props.onPanelContextMenu,
-    }
-  }), [zoningMode, tabPosition, defaultTabPosition, eventBus, spatialTracker, props.onFocusPanel, props.focusedPanelId, props.draggedPanel, props.panels, props.onStartResizing, props.onPanelDragStart, props.onDropToZone, props.onDockFloatingPanel, props.onUndockPanel, props.onPopout, props.onToggleFullScreen, props.onToggleCollapse, props.onUpdateFloatingPos, props.onClosePanel, props.onCancelDock, props.onUpdatePanel, props.onPanelContextMenu]);
+    actions,
+  }), [
+    zoningMode,
+    tabPosition,
+    defaultTabPosition,
+    eventBus,
+    spatialTracker,
+    props.onFocusPanel,
+    props.focusedPanelId,
+    props.draggedPanel,
+    props.panels,
+    actions,
+  ]);
 
   useEffect(() => {
     globalCommandRegistry.setContextProvider(() => ({
@@ -101,53 +132,56 @@ export default function WorkspaceLayout({
   const fullScreenPanel = props.panels.find(p => p.isFullScreen);
 
   return (
-    <WorkspaceContext.Provider value={workspaceContextValue}>
-      <div 
-        className="font-sans select-none bg-neutral-100 dark:bg-[#121212]" 
-        data-awe-resizing={Boolean(props.resizingZone)}
-        data-awe-dragging={Boolean(props.draggedPanel)}
-        style={{ display: 'flex', flexDirection: 'column', height: '100vh', width: '100vw', overflow: 'hidden', position: 'relative' }}
-      >
-        {fullScreenPanel && (
-          <div className="absolute inset-0 z-[9000] bg-white dark:bg-[#151515] flex flex-col">
-            <PanelWrapper
-              panel={fullScreenPanel}
-              onUndock={props.onUndockPanel}
-              onPopout={props.onPopout}
+    <WorkspaceActionsContext.Provider value={actions}>
+      <WorkspaceContext.Provider value={workspaceContextValue}>
+        <div 
+          className="font-sans select-none bg-neutral-100 dark:bg-[#121212]" 
+          data-awe-resizing={Boolean(props.resizingZone)}
+          data-awe-dragging={Boolean(props.draggedPanel)}
+          style={{ display: 'flex', flexDirection: 'column', height: '100vh', width: '100vw', overflow: 'hidden', position: 'relative' }}
+        >
+          {fullScreenPanel && (
+            <div className="absolute inset-0 z-[9000] bg-white dark:bg-[#151515] flex flex-col">
+              <PanelWrapper
+                panel={fullScreenPanel}
+                onUndock={props.onUndockPanel}
+                onPopout={props.onPopout}
+                onClose={props.onClosePanel}
+                onToggleFullScreen={props.onToggleFullScreen}
+                onToggleCollapse={props.onToggleCollapse}
+              />
+            </div>
+          )}
+
+          {props.headerComponent}
+
+          {CustomZoningComponent ? (
+            <CustomZoningComponent {...props} />
+          ) : children ? (
+            children
+          ) : (
+            <EaZYZoning {...props} />
+          )}
+
+          {/* FLOATING WINDOWS */}
+          {floatingPanels.map(p => (
+            <FloatingWindow
+              key={p.id}
+              panel={p}
               onClose={props.onClosePanel}
+              onUpdatePosition={props.onUpdateFloatingPos}
+              onDock={props.onDockFloatingPanel}
               onToggleFullScreen={props.onToggleFullScreen}
               onToggleCollapse={props.onToggleCollapse}
+              onPopout={props.onPopout}
+              onDragStart={props.onPanelDragStart}
+              onArmDock={props.onArmDock || (props as any).handleArmDock}
             />
-          </div>
-        )}
+          ))}
 
-        {props.headerComponent}
-
-        {CustomZoningComponent ? (
-          <CustomZoningComponent {...props} />
-        ) : children ? (
-          children
-        ) : (
-          <EaZYZoning {...props} />
-        )}
-
-        {/* FLOATING WINDOWS */}
-        {floatingPanels.map(p => (
-          <FloatingWindow
-            key={p.id}
-            panel={p}
-            onClose={props.onClosePanel}
-            onUpdatePosition={props.onUpdateFloatingPos}
-            onDock={props.onDockFloatingPanel}
-            onToggleFullScreen={props.onToggleFullScreen}
-            onToggleCollapse={props.onToggleCollapse}
-            onPopout={props.onPopout}
-            onDragStart={props.onPanelDragStart}
-          />
-        ))}
-
-        {props.footerComponent}
-      </div>
-    </WorkspaceContext.Provider>
+          {props.footerComponent}
+        </div>
+      </WorkspaceContext.Provider>
+    </WorkspaceActionsContext.Provider>
   );
 }

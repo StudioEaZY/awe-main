@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { Copy, Scissors, ClipboardPaste, Group, Trash2 } from 'lucide-react';
 import { usePanelContext } from '../toolkit/WorkspaceContext';
-import { registerOrientationBodyResponder } from '../toolkit-extended/lab_learn/systems/system1-unified/orientationHandshake';
+import { registerOrientationBodyResponder } from '../toolkit-extended/headers/orientationHandshake';
 
 export default function QuickActionsPanel() {
   const { panel } = usePanelContext();

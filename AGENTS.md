@@ -54,13 +54,16 @@ The dependency levels are strictly directional:
    * Never imports from Extended or Demos.
 
 2. **Toolkit Extended (`/src/toolkit-extended/`)**:
-   * Designed for developers to take the AWE toolkit and be up and running in a matter of minutes.
-   * Must NOT contain opinionated hardcoding (e.g., no domain panel names, no app-specific business logic).
-   * **Extension Incubation Rule**: If Extended needs to develop a feature not currently part of Core, it requires verification, MUST be separated into its own designated folder inside Extended (e.g. `/src/toolkit-extended/experiments/` or `/src/toolkit-extended/proposals/`), and reported back in the agent's turn reply when done. This allows the user to review, discard, or graduate it to Core.
+   * Designed for developers to take the AWE toolkit and be up and running in a matter of minutes with production-ready UI compositions, chrome, and headers.
+   * **Scope Boundary**: Pure UI/UX layout, windowing, chrome, handles, context menus, and persistence. Must NOT contain backend runtimes, app-specific business logic, or application plugin loaders.
+   * **The Labs Subsystem (`/src/toolkit-extended/labs/`)**:
+     * Dedicated home for developer diagnostics, live system switchers, test overlays, and incubator proposals (`experiments/`, `proposals/`, `system-switcher/`, `registry-manager/`, `touch-simulator/`).
+     * **Strict Labs Isolation Rule (Check 5)**: Production components in Core and Extended must NEVER import from `labs/`. Labs tools are strictly opt-in for testing, evaluations, and dev hubs.
+   * **Extension Incubation Rule**: If Extended needs to develop a layout feature not currently part of Core, it requires verification, MUST be separated into its designated folder inside Labs (`/src/toolkit-extended/labs/experiments/` or `/src/toolkit-extended/labs/proposals/`), and reported back in the agent's turn reply when done. This allows the user to review, discard, or graduate it to Core.
 
 3. **Demos Layer (`/src/demos/` & `/src/panels/`)**:
    * Where developers implement real-world apps directly using Baremetal Core or Toolkit Extended.
-   * Hosts demo layouts, domain panels, and custom workflows.
+   * Hosts demo layouts, domain panels, custom workflows, and demo-level application architectures (such as plugin managers in `/src/demos/plugins/`).
 
 ---
 
@@ -166,6 +169,9 @@ All agent responses, user explanations, and developer documentation must follow 
 10. **Always Verify**: Run `compile_applet` and `lint_applet` before finishing your turn.
 11. **Strict Z-Index Hierarchy (10-Tier Scale)**: Never use magic arbitrary numbers (`z-[99999]`, `z-50`). Stacking strictly adheres to the 10 defined architectural tiers (Canvas Base `0`, Docked Panels `10-99`, Inward Drop Targets `100-199`, In-Panel Popovers `200-299`, Inactive Floating `500-599`, Active Floating `600-699`, Drag HUD `800-899`, System Global Menus `1000-1099`, Dev Hub Modals `9000-9998`, Critical Diagnostics `9999+`).
 12. **Zero-Polling & Direct Tool Execution (Rate Limit Caution)**: Never run background `sleep` commands, busy-waiting loops, or rapid status polling on background tasks. Call verification tools directly (`compile_applet`, `lint_applet`). Background tasks notify automatically upon completion; artificial wait loops cause token and rate limit exhaustion.
+13. **Canonical Header Variants (Zero System1/2/3 Aliases)**: Production headers in `/src/toolkit-extended/headers/variants/` are strictly named `UnifiedDesktopHeader`, `DecoupledDesktopHeader`, and `TabFirstDesktopHeader`. Never create or restore legacy `System1/2/3` aliases in production code. The dynamic switcher router (`SystemHeaderRouter`) lives strictly in `labs/system-switcher/`.
+14. **Engine Scope Boundary (No App Plugin Runtimes in Extended)**: AWE is an adaptive workspace UI/UX layout engine ("focus on your app and UX, not the UI"), not an application extension host. Baremetal Core accepts arbitrary `source: string` origin tags on panels; any plugin loaders, package manifests, or extension manager modals belong strictly in the application layer (`/src/demos/plugins/`).
+
 
 
 

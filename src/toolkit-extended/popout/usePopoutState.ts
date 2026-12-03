@@ -247,8 +247,6 @@ export function usePopoutState({
       window.removeEventListener('pointermove', handlePointerMove as EventListener);
       window.removeEventListener('pointerup', handlePointerUp as EventListener);
       window.removeEventListener('pointercancel', handlePointerCancel as EventListener);
-      window.removeEventListener('mousemove', handlePointerMove as EventListener);
-      window.removeEventListener('mouseup', handlePointerUp as EventListener);
       window.removeEventListener('keydown', handleKeyDownEscape as EventListener);
 
       channel.publish({
@@ -288,8 +286,6 @@ export function usePopoutState({
     window.addEventListener('pointermove', handlePointerMove as EventListener);
     window.addEventListener('pointerup', handlePointerUp as EventListener);
     window.addEventListener('pointercancel', handlePointerCancel as EventListener);
-    window.addEventListener('mousemove', handlePointerMove as EventListener);
-    window.addEventListener('mouseup', handlePointerUp as EventListener);
     window.addEventListener('keydown', handleKeyDownEscape as EventListener);
   };
 

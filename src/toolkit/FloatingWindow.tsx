@@ -38,6 +38,7 @@ interface FloatingWindowProps {
   onToggleCollapse?: (id: string) => void;
   onPopout?: (id: string, width?: number, height?: number) => void;
   onDragStart?: (e: PanelDragEvent, panel: Panel) => void;
+  onArmDock?: (panel: Panel | null) => void;
 }
 
 export default function FloatingWindow({
@@ -49,16 +50,24 @@ export default function FloatingWindow({
   onToggleCollapse,
   onPopout,
   onDragStart: externalDragStart,
+  onArmDock,
 }: FloatingWindowProps) {
   const windowRef = useRef<HTMLDivElement>(null);
-  const { eventBus, spatialTracker, focusPanel, focusedPanelId, draggedPanel } =
+  const { eventBus, spatialTracker, focusPanel, focusedPanelId, draggedPanel, actions, zoningMode, panels } =
     useWorkspace();
   const isFocused = focusedPanelId === panel.id;
+  const isArmed = Boolean(draggedPanel && draggedPanel.id === panel.id);
   const draggedPanelRef = useRef(draggedPanel);
   draggedPanelRef.current = draggedPanel;
 
   const [isDragging, setIsDragging] = useState(false);
   const [isResizing, setIsResizing] = useState<string | false>(false);
+
+  // Gesture Safety by Construction: Track whether an imperative gesture is active.
+  // When true, render reads coordinates from the live DOM element instead of from
+  // panel.floatingPos props, preventing async state mutations from clobbering
+  // in-progress drag/resize transforms.
+  const gestureActiveRef = useRef(false);
 
   const dragRef = useRef({
     isDragging: false,
@@ -124,6 +133,7 @@ export default function FloatingWindow({
       if (payload?.panelId === panel.id) {
         removeGlobalListeners();
         setIsDragging(false);
+        gestureActiveRef.current = false;
         dragRef.current = {
           ...dragRef.current,
           isDragging: false,
@@ -174,6 +184,7 @@ export default function FloatingWindow({
         }
         s.isSlopExceeded = true;
         s.isDragging = true;
+        gestureActiveRef.current = true;
         setIsDragging(true);
       }
 
@@ -190,7 +201,6 @@ export default function FloatingWindow({
         if (windowRef.current) {
           windowRef.current.style.left = `${newX}px`;
           windowRef.current.style.top = `${newY}px`;
-          spatialTracker.syncPanelPosition(panel.id);
         }
       }
     }
@@ -205,6 +215,7 @@ export default function FloatingWindow({
           return;
         }
         s.isSlopExceeded = true;
+        gestureActiveRef.current = true;
         const dir = s.isResizing;
         if (dir) {
           setIsResizing(dir);
@@ -264,13 +275,12 @@ export default function FloatingWindow({
     window.removeEventListener("pointermove", handleGlobalPointerMove);
     window.removeEventListener("pointerup", handleGlobalPointerUp);
     window.removeEventListener("pointercancel", handleGlobalPointerUp);
-    window.removeEventListener("mousemove", handleGlobalPointerMove);
-    window.removeEventListener("mouseup", handleGlobalPointerUp);
   };
 
   const handleGlobalPointerUp = () => {
     const s = dragRef.current;
     removeGlobalListeners();
+    gestureActiveRef.current = false;
 
     if (s.isDragging && s.isSlopExceeded) {
       setIsDragging(false);
@@ -286,6 +296,7 @@ export default function FloatingWindow({
           width: pos.width,
           height: pos.height,
         });
+        spatialTracker.syncPanelPosition(panel.id);
       }
     }
 
@@ -305,6 +316,7 @@ export default function FloatingWindow({
           width: newW,
           height: newH,
         });
+        spatialTracker.syncPanelPosition(panel.id);
       }
     }
 
@@ -338,7 +350,8 @@ export default function FloatingWindow({
   const startDrag = (e: PanelDragEvent) => {
     if (!isPrimaryPointer(e)) return;
     if ((e.target as HTMLElement).closest(".window-control-btn")) return;
-    if ((e.target as HTMLElement).closest('[data-dock-handle="true"]')) return;
+    const isTouchFallback = Boolean((e as any).isTouchMoveFallback || (e as any).allowGripMove);
+    if (!isTouchFallback && (e.target as HTMLElement).closest('[data-dock-handle="true"]')) return;
     if (draggedPanelRef.current && draggedPanelRef.current.id === panel.id) return;
 
     focusPanel(panel.id);
@@ -346,24 +359,30 @@ export default function FloatingWindow({
     const slop = getTouchSlop(e);
     const pId = 'pointerId' in e ? e.pointerId : -1;
 
+    // Mouse pointers and handover fallbacks start moving immediately without 2nd-pass latency
+    const startImmediate = pType === 'mouse' || isTouchFallback;
+
     dragRef.current = {
       ...dragRef.current,
-      isDragging: false, // Wait until touch slop is exceeded
+      isDragging: startImmediate,
       dragStartX: e.clientX,
       dragStartY: e.clientY,
       initialX: pos.x,
       initialY: pos.y,
       pointerId: pId,
       pointerType: pType,
-      isSlopExceeded: false,
+      isSlopExceeded: startImmediate,
       slopThreshold: slop,
     };
+
+    if (startImmediate) {
+      gestureActiveRef.current = true;
+      setIsDragging(true);
+    }
 
     window.addEventListener("pointermove", handleGlobalPointerMove);
     window.addEventListener("pointerup", handleGlobalPointerUp);
     window.addEventListener("pointercancel", handleGlobalPointerUp);
-    window.addEventListener("mousemove", handleGlobalPointerMove);
-    window.addEventListener("mouseup", handleGlobalPointerUp);
   };
 
   const handleResizeStart = (e: PanelDragEvent, direction: string) => {
@@ -374,6 +393,7 @@ export default function FloatingWindow({
     const pType = getPointerType(e);
     const slop = getTouchSlop(e);
     const pId = 'pointerId' in e ? e.pointerId : -1;
+    const startImmediate = pType === 'mouse';
 
     dragRef.current = {
       ...dragRef.current,
@@ -386,15 +406,18 @@ export default function FloatingWindow({
       initialWinY: pos.y,
       pointerId: pId,
       pointerType: pType,
-      isSlopExceeded: false,
+      isSlopExceeded: startImmediate,
       slopThreshold: slop,
     };
+
+    if (startImmediate) {
+      gestureActiveRef.current = true;
+      setIsResizing(direction);
+    }
 
     window.addEventListener("pointermove", handleGlobalPointerMove);
     window.addEventListener("pointerup", handleGlobalPointerUp);
     window.addEventListener("pointercancel", handleGlobalPointerUp);
-    window.addEventListener("mousemove", handleGlobalPointerMove);
-    window.addEventListener("mouseup", handleGlobalPointerUp);
   };
 
   const toggleCollapse = () => {
@@ -451,8 +474,7 @@ export default function FloatingWindow({
   const Component = panel.component || globalPanelRegistry.get(panel.type);
 
   const category = globalPanelRegistry.getCategory(panel.type);
-  const childPanels = useWorkspace().panels.filter((p) => !p.floatingPos && p.parentId === panel.id);
-  const { actions, zoningMode } = useWorkspace();
+  const childPanels = panels.filter((p) => !p.floatingPos && p.parentId === panel.id);
 
   const isGroupingCategory = useMemo(() => {
     // Window panel role is an explicit grouping container across all modes
@@ -600,25 +622,36 @@ export default function FloatingWindow({
         data-panel-id={panel.id}
         style={{
           position: "absolute",
-          left: `${pos.x}px`,
-          top: `${pos.y}px`,
+          // Gesture Safety by Construction: During an active drag or resize,
+          // read coordinates from the live DOM element to prevent async state
+          // mutations (websocket, timer, etc.) from overwriting mid-gesture.
+          left: gestureActiveRef.current && windowRef.current
+            ? windowRef.current.style.left
+            : `${pos.x}px`,
+          top: gestureActiveRef.current && windowRef.current
+            ? windowRef.current.style.top
+            : `${pos.y}px`,
           width:
-            isCircle
-              ? `${circleDiameter}px`
-              : isCollapsed &&
-                panel.collapseMode === "icon-only" &&
-                panel.collapsedSize
-                ? `${panel.collapsedSize}px`
-                : `${pos.width}px`,
+            gestureActiveRef.current && windowRef.current
+              ? windowRef.current.style.width
+              : isCircle
+                ? `${circleDiameter}px`
+                : isCollapsed &&
+                  panel.collapseMode === "icon-only" &&
+                  panel.collapsedSize
+                  ? `${panel.collapsedSize}px`
+                  : `${pos.width}px`,
           height:
-            isCircle
-              ? `${circleDiameter}px`
-              : isCollapsed && panel.collapseMode === "icon-only"
-                ? `${pos.height}px`
-                : isCollapsed && panel.collapseMode !== "icon-only"
-                  ? "auto"
-                  : `${pos.height}px`,
-          zIndex: pos.zIndex,
+            gestureActiveRef.current && windowRef.current
+              ? windowRef.current.style.height
+              : isCircle
+                ? `${circleDiameter}px`
+                : isCollapsed && panel.collapseMode === "icon-only"
+                  ? `${pos.height}px`
+                  : isCollapsed && panel.collapseMode !== "icon-only"
+                    ? "auto"
+                    : `${pos.height}px`,
+          zIndex: isArmed ? 10000 : pos.zIndex,
           display:
             isCollapsed && panel.collapseMode === "hidden" ? "none" : "flex",
           flexDirection: "column",
@@ -631,14 +664,16 @@ export default function FloatingWindow({
           isDragging
             ? "ring-2 ring-sky-500/50 pointer-events-none opacity-90"
             : ""
-        } ${isFocused && !isCircle ? "ring-1 ring-sky-500/60" : ""}`}
+        } ${isFocused && !isCircle ? "ring-1 ring-sky-500/60" : ""} ${
+          isArmed ? "ring-2 ring-sky-400 ring-offset-2 ring-offset-neutral-900 animate-pulse" : ""
+        }`}
         onPointerDownCapture={(e) => {
-          focusPanel(panel.id);
           const target = e.target as HTMLElement;
-          // Never start window move drag if the target is or is inside a dock handle
+          // Never start window move drag or focus churn if the target is or is inside a dock handle
           if (target.closest('[data-dock-handle="true"]')) return;
+          focusPanel(panel.id);
           if (draggedPanelRef.current && draggedPanelRef.current.id === panel.id) return;
-          if (target.closest('[data-move-handle="true"], [data-tauri-drag-region], [data-panel-drag="true"]')) {
+          if (target.closest('[data-move-handle="true"], [data-awe-drag-region="true"], [data-tauri-drag-region], [data-panel-drag="true"]')) {
             if (!target.closest('.window-control-btn')) {
               startDrag(e);
             }
@@ -719,6 +754,8 @@ export default function FloatingWindow({
                     headerLayout={headerLayout}
                     minimalControls={zoningMode === 'eazy' || panel.state?.minimalControls}
                     onContextMenu={(e) => actions.onPanelContextMenu?.(e, panel)}
+                    onArmDock={onArmDock || actions.onArmDock}
+                    isArmed={isArmed}
                   />
                 </div>
               )}

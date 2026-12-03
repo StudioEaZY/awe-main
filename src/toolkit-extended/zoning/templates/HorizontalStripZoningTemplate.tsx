@@ -12,8 +12,7 @@ function isDockedPanel(p: Panel): boolean {
 /**
  * HorizontalStripZoningTemplate: Multi-Tier Horizontal Strip / Timeline Layout Recipe.
  * 
- * Perfect for Video Editors, Digital Audio Workstations (DAWs), and Animation Timelines.
- * Top tier hosts viewport/controls, while bottom tier stretches across full width for tracks/lanes.
+ * Top tier hosts a primary container, while bottom tier stretches across full width for stacked horizontal lanes (e.g. event timelines, telemetry tracks, or media editors).
  */
 export default function HorizontalStripZoningTemplate(props: ZoningComponentProps) {
   const { actions } = useWorkspace();

@@ -1,21 +1,26 @@
 import React from 'react';
 import { Panel } from '../../toolkit/types';
-import { PanelControls } from '../../toolkit/PanelControls';
+import { PanelControls, ControlButtonId } from '../../toolkit/PanelControls';
 import { PanelHandle } from '../../toolkit/PanelHandle';
 import { PanelSubheader } from '../../toolkit/PanelSubheader';
+import { togglePanelArm, handleGripPointerDown, getGripTooltip } from '../../toolkit/PanelHeaders';
 import { useHeaderControls } from './useHeaderControls';
 
 export interface StandardDesktopHeaderProps {
   panel: Panel;
   isFloating?: boolean;
   isFocused?: boolean;
+  controlFilter?: ControlButtonId[];
   onClose?: (id: string) => void;
   onToggleCollapse?: (id: string) => void;
   onToggleFullScreen?: (id: string) => void;
   onPopout?: (id: string, width?: number, height?: number) => void;
   onUndock?: () => void;
   onDockDragStart?: (e: any) => void;
+  onMoveDragStart?: (e: any) => void;
   onContextMenu?: (e: React.MouseEvent) => void;
+  onArmDock?: (panel: Panel | null) => void;
+  isArmed?: boolean;
   className?: string;
 }
 
@@ -28,16 +33,20 @@ export const StandardDesktopHeader: React.FC<StandardDesktopHeaderProps> = ({
   panel,
   isFloating = false,
   isFocused = false,
+  controlFilter,
   onClose,
   onToggleCollapse,
   onToggleFullScreen,
   onPopout,
   onUndock,
   onDockDragStart,
+  onMoveDragStart,
   onContextMenu,
+  onArmDock,
+  isArmed = false,
   className = '',
 }) => {
-  const { shouldRenderSubheaderControls } = useHeaderControls(panel, isFloating, {
+  const { shouldRenderSubheaderControls, controlFilter: resolvedFilter } = useHeaderControls(panel, isFloating, {
     preset: 'standard',
   });
 
@@ -55,9 +64,14 @@ export const StandardDesktopHeader: React.FC<StandardDesktopHeaderProps> = ({
         <div className="flex items-center gap-1.5 min-w-0">
           <PanelHandle
             panel={panel}
-            onDockDragStart={onDockDragStart}
+            onDockDragStart={(e) => {
+              if (onDockDragStart) {
+                handleGripPointerDown(e, panel, onDockDragStart, onMoveDragStart, onArmDock, isArmed);
+              }
+            }}
             onContextMenu={onContextMenu}
-            title="Drag to dock"
+            className={isArmed ? "!text-sky-400 bg-sky-500/20 ring-1 ring-sky-400 rounded animate-pulse" : ""}
+            title={getGripTooltip(isArmed)}
           />
           <span className="font-semibold text-neutral-800 dark:text-neutral-200 truncate">
             {panel.title}
@@ -69,6 +83,7 @@ export const StandardDesktopHeader: React.FC<StandardDesktopHeaderProps> = ({
           panel={panel}
           host="subheader"
           shouldRender={shouldRenderSubheaderControls}
+          controlFilter={controlFilter || resolvedFilter}
           isFloating={isFloating}
           onClose={onClose}
           onToggleCollapse={onToggleCollapse}

@@ -13,21 +13,61 @@ import { WorkspacePersistenceAdapter, WorkspaceLayoutSnapshot } from './persiste
 import { getGlobalPopoutChannel, CrossWindowEvent } from './popoutChannel';
 import { CollapseManager } from './CollapseManager';
 
+export interface WorkspaceSplitDefaults {
+  leftWidth?: number;
+  rightWidth?: number;
+  bottomHeight?: number;
+}
+
+export interface WorkspaceStateEvent {
+  type:
+    | 'INIT'
+    | 'LAYOUT_SELECT'
+    | 'LAYOUT_SAVE'
+    | 'LAYOUT_DELETE'
+    | 'LAYOUT_RESET'
+    | 'PANEL_DOCK'
+    | 'PANEL_UNDOCK'
+    | 'PANEL_CLOSE'
+    | 'PANEL_POPOUT'
+    | 'PANEL_COLLAPSE'
+    | 'PANEL_CREATE'
+    | 'RESIZE'
+    | 'DOCK_CANCEL';
+  source?: string;
+  level: 'info' | 'success' | 'warn' | 'error' | 'input';
+  message: string;
+  payload?: Record<string, any>;
+  timestamp: number;
+}
+
 export interface WorkspaceStateOptions {
   systemLayouts: Layout[];
   defaultActiveLayoutId?: string;
   storagePrefix?: string;
+  defaultSplitSizes?: WorkspaceSplitDefaults;
   onLog?: (text: string, type: 'info' | 'success' | 'warn' | 'error' | 'input') => void;
+  onEvent?: (event: WorkspaceStateEvent) => void;
   dockCancellationConfig?: DockCancellationConfig;
   persistenceAdapter?: WorkspacePersistenceAdapter;
   autoSave?: boolean;
+}
+
+export function clonePanelSafe(p: Panel): Panel {
+  return {
+    ...p,
+    floatingPos: p.floatingPos ? { ...p.floatingPos } : undefined,
+    state: p.state ? { ...p.state } : undefined,
+  };
 }
 
 export function useWorkspaceState({
   systemLayouts,
   defaultActiveLayoutId,
   storagePrefix = 'awe_workspace',
+  defaultSplitSizes,
   onLog,
+  onEvent,
   dockCancellationConfig,
   persistenceAdapter,
   autoSave = true,
@@ -48,10 +88,14 @@ export function useWorkspaceState({
     systemLayouts[0] ? systemLayouts[0].panels : []
   );
 
-  // Split boundaries sizes
-  const [leftWidth, setLeftWidth] = useState<number>(250);
-  const [rightWidth, setRightWidth] = useState<number>(290);
-  const [bottomHeight, setBottomHeight] = useState<number>(180);
+  // Split boundaries sizes (derived from config or active layout defaults)
+  const initialLeft = defaultSplitSizes?.leftWidth ?? (systemLayouts[0]?.leftWidth ?? 250);
+  const initialRight = defaultSplitSizes?.rightWidth ?? (systemLayouts[0]?.rightWidth ?? 290);
+  const initialBottom = defaultSplitSizes?.bottomHeight ?? (systemLayouts[0]?.bottomHeight ?? 180);
+
+  const [leftWidth, setLeftWidth] = useState<number>(initialLeft);
+  const [rightWidth, setRightWidth] = useState<number>(initialRight);
+  const [bottomHeight, setBottomHeight] = useState<number>(initialBottom);
 
   // Drag overlay triggers
   const [draggedPanel, setDraggedPanel] = useState<Panel | null>(null);
@@ -68,8 +112,19 @@ export function useWorkspaceState({
 
   const triggerLog = (
     text: string,
-    type: 'info' | 'success' | 'warn' | 'error' | 'input' = 'info'
+    type: 'info' | 'success' | 'warn' | 'error' | 'input' = 'info',
+    eventType: WorkspaceStateEvent['type'] = 'INIT',
+    payload?: Record<string, any>
   ) => {
+    if (onEvent) {
+      onEvent({
+        type: eventType,
+        level: type,
+        message: text,
+        payload,
+        timestamp: Date.now(),
+      });
+    }
     if (onLog) {
       onLog(text, type);
     }
@@ -111,7 +166,7 @@ export function useWorkspaceState({
         setBottomHeight(snapshot.bottomHeight);
 
         isInitializedRef.current = true;
-        triggerLog('Adaptive Layout Engine initialized. Custom workspace state restored.', 'success');
+        triggerLog('Workspace state restored from persistence adapter.', 'success', 'INIT', { source: 'persistence' });
         return;
       }
     }
@@ -162,7 +217,7 @@ export function useWorkspaceState({
     }
 
     isInitializedRef.current = true;
-    triggerLog('Adaptive Layout Engine initialized. LocalStorage presets loaded.', 'success');
+    triggerLog('Workspace presets loaded.', 'success', 'INIT', { source: 'storage' });
   }, []);
 
   // Listen for Popout return IPC messages and window.opener events
@@ -236,9 +291,9 @@ export function useWorkspaceState({
         return [...prev, restored];
       });
 
-      if (effectiveZone === 'left' && leftWidth === 0) setLeftWidth(240);
-      if (effectiveZone === 'right' && rightWidth === 0) setRightWidth(260);
-      if (effectiveZone === 'bottom' && bottomHeight === 0) setBottomHeight(150);
+      if (effectiveZone === 'left' && leftWidth === 0) setLeftWidth(initialLeft || 240);
+      if (effectiveZone === 'right' && rightWidth === 0) setRightWidth(initialRight || 260);
+      if (effectiveZone === 'bottom' && bottomHeight === 0) setBottomHeight(initialBottom || 150);
 
       poppedPanelsMapRef.current.delete(panelId);
       try {
@@ -253,7 +308,7 @@ export function useWorkspaceState({
         success: true,
       });
 
-      triggerLog(`Restored panel "${panelTitle || panelId}" into ${effectiveZone} workspace.`, 'success');
+      triggerLog(`Restored panel "${panelTitle || panelId}" into ${effectiveZone} workspace.`, 'success', 'PANEL_DOCK', { panelId, zone: effectiveZone });
     };
 
     const unsubscribe = popoutChannel.subscribe((event: CrossWindowEvent) => {
@@ -430,7 +485,7 @@ export function useWorkspaceState({
 
     const handleGlobalPointerUp = () => {
       if (resizingZone) {
-        triggerLog(`Resized panel region: ${resizingZone.toUpperCase()} layout slots updated.`, 'info');
+        triggerLog(`Resized panel region: ${resizingZone.toUpperCase()} layout slots updated.`, 'info', 'RESIZE', { zone: resizingZone });
         setResizingZone(null);
       }
     };
@@ -439,16 +494,12 @@ export function useWorkspaceState({
       window.addEventListener('pointermove', handleGlobalPointerMove);
       window.addEventListener('pointerup', handleGlobalPointerUp);
       window.addEventListener('pointercancel', handleGlobalPointerUp);
-      window.addEventListener('mousemove', handleGlobalPointerMove);
-      window.addEventListener('mouseup', handleGlobalPointerUp);
     }
 
     return () => {
       window.removeEventListener('pointermove', handleGlobalPointerMove);
       window.removeEventListener('pointerup', handleGlobalPointerUp);
       window.removeEventListener('pointercancel', handleGlobalPointerUp);
-      window.removeEventListener('mousemove', handleGlobalPointerMove);
-      window.removeEventListener('mouseup', handleGlobalPointerUp);
     };
   }, [resizingZone]);
 
@@ -468,7 +519,7 @@ export function useWorkspaceState({
       setBottomHeight(match.bottomHeight);
       setActiveLayoutId(id);
       localStorage.setItem(LOCAL_STORAGE_ACTIVE_KEY, id);
-      triggerLog(`Workspace configurations transitioned to: "${match.name}"`, 'success');
+      triggerLog(`Workspace configurations transitioned to: "${match.name}"`, 'success', 'LAYOUT_SELECT', { layoutId: id, name: match.name });
     }
   };
 
@@ -485,13 +536,13 @@ export function useWorkspaceState({
     const nextPresets = [...layouts, newPreset];
     setLayouts(nextPresets);
     savePresetsToStorage(nextPresets, newPreset.id);
-    triggerLog(`Preserved Layout Setup: "${name}" saved to standard LocalStorage.`, 'success');
+    triggerLog(`Preserved Layout Setup: "${name}" saved to standard LocalStorage.`, 'success', 'LAYOUT_SAVE', { name, layoutId: newPreset.id });
   };
 
   const handleDeleteActiveLayout = (id: string) => {
     const target = layouts.find((l) => l.id === id);
     if (!target || target.isSystem) {
-      triggerLog('Cannot delete critical default templates!', 'error');
+      triggerLog('Cannot delete critical default templates!', 'error', 'LAYOUT_DELETE', { layoutId: id, error: 'is-system' });
       return;
     }
 
@@ -507,7 +558,7 @@ export function useWorkspaceState({
       setRightWidth(fallback.rightWidth);
       setBottomHeight(fallback.bottomHeight);
     }
-    triggerLog(`Eliminated custom Layout preset: "${target.name}"`, 'warn');
+    triggerLog(`Eliminated custom Layout preset: "${target.name}"`, 'warn', 'LAYOUT_DELETE', { layoutId: id, name: target.name });
   };
 
   const handleResetLayouts = useCallback((layoutIdToResetTo?: string) => {
@@ -524,7 +575,7 @@ export function useWorkspaceState({
 
     if (target) {
       setActiveLayoutId(target.id);
-      setPanels(JSON.parse(JSON.stringify(target.panels)));
+      setPanels(target.panels.map(clonePanelSafe));
       setLeftWidth(target.leftWidth);
       setRightWidth(target.rightWidth);
       setBottomHeight(target.bottomHeight);
@@ -532,12 +583,15 @@ export function useWorkspaceState({
       setDraggedPanel(null);
       setResizingZone(null);
     }
-    triggerLog('Layout restored to factory defaults (in-memory, no reload required).', 'success');
+    triggerLog('Layout restored to factory defaults (in-memory, no reload required).', 'success', 'LAYOUT_RESET', { layoutId: target?.id });
   }, [systemLayouts, defaultActiveLayoutId, LOCAL_STORAGE_LAYOUT_KEY, LOCAL_STORAGE_ACTIVE_KEY, persistenceAdapter]);
 
   // Pre-drag pristine snapshot and active cancellation trigger teardown handles
   const originSnapshotRef = useRef<Panel | null>(null);
   const activeTriggersCleanupRef = useRef<(() => void) | null>(null);
+  const draggedPanelRef = useRef<Panel | null>(null);
+  draggedPanelRef.current = draggedPanel;
+  const armTimestampRef = useRef<number>(0);
 
   // Cleanly abort active dock-drag and restore panel to starting geometry
   const handleCancelDock = useCallback(
@@ -553,7 +607,7 @@ export function useWorkspaceState({
 
       if (snapshot) {
         setPanels((prev) =>
-          prev.map((p) => (p.id === snapshot.id ? JSON.parse(JSON.stringify(snapshot)) : p))
+          prev.map((p) => (p.id === snapshot.id ? clonePanelSafe(snapshot) : p))
         );
       }
 
@@ -568,7 +622,9 @@ export function useWorkspaceState({
 
       triggerLog(
         `Dock cancelled (${reason}). "${snapshot?.title || 'Panel'}" restored to starting position.`,
-        'warn'
+        'warn',
+        'DOCK_CANCEL',
+        { panelId: snapshot?.id, reason }
       );
     },
     [eventBus]
@@ -584,58 +640,78 @@ export function useWorkspaceState({
     };
   }, []);
 
+  // Auto-disarm any active armed panel when Touch Mode is disabled
+  useEffect(() => {
+    const handleTouchModeDisabled = () => {
+      if (draggedPanelRef.current) {
+        handleCancelDock('touch-mode-disabled');
+      }
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('awe:touch-mode-disabled', handleTouchModeDisabled);
+      return () => {
+        window.removeEventListener('awe:touch-mode-disabled', handleTouchModeDisabled);
+      };
+    }
+  }, [handleCancelDock]);
+
   // Drag and drop Coordinations with Android Touch Slop recognition and First-Class Cancellation
   const handlePanelDragStart = (e: PanelDragEvent, panel: Panel) => {
     if (!isPrimaryPointer(e)) return;
-    if ('button' in e && e.button === 2) return; // ignore right clicks
-    e.preventDefault();
+    if ('button' in e && (e as any).button === 2) return; // ignore right clicks
+    const startImmediate = Boolean((e as any).startImmediate || (e as any).isArmed);
     const startX = e.clientX;
     const startY = e.clientY;
     const slop = getTouchSlop(e);
 
-    // Immediately notify system that dock drag has been initiated for this panel
-    eventBus.publish({ type: 'DOCK_DRAG_START', payload: { panelId: panel.id } });
+    const initDrag = () => {
+      originSnapshotRef.current = clonePanelSafe(panel);
+      setDraggedPanel(panel);
+      eventBus.publish({ type: 'DOCK_DRAG_START', payload: { panelId: panel.id } });
+
+      // Tear down any previous cancellation listeners
+      if (activeTriggersCleanupRef.current) {
+        activeTriggersCleanupRef.current();
+        activeTriggersCleanupRef.current = null;
+      }
+
+      // Initialize cancellation triggers (core defaults + custom developer triggers)
+      const triggers = resolveCancellationTriggers(dockCancellationConfig);
+      const cleanups: (() => void)[] = [];
+      const context: DockCancellationContext = {
+        draggedPanel: panel,
+        originSnapshot: originSnapshotRef.current,
+        cancel: (reason) => handleCancelDock(reason),
+      };
+
+      triggers.forEach((trigger) => {
+        try {
+          const cleanupFn = trigger(context);
+          if (typeof cleanupFn === 'function') cleanups.push(cleanupFn);
+        } catch (err) {
+          console.error('Failed to register dock cancellation trigger:', err);
+        }
+      });
+
+      activeTriggersCleanupRef.current = () => {
+        cleanups.forEach((c) => {
+          try {
+            c();
+          } catch {}
+        });
+      };
+    };
+
+    if (startImmediate) {
+      initDrag();
+      return;
+    }
 
     const onMove = (moveEv: PointerEvent | MouseEvent) => {
       const distance = Math.hypot(moveEv.clientX - startX, moveEv.clientY - startY);
       if (distance >= slop) {
-        // Capture pristine pre-drag snapshot for abort/restore
-        originSnapshotRef.current = JSON.parse(JSON.stringify(panel));
-        setDraggedPanel(panel);
-        eventBus.publish({ type: 'DOCK_DRAG_START', payload: { panelId: panel.id } });
-
-        // Tear down any previous cancellation listeners
-        if (activeTriggersCleanupRef.current) {
-          activeTriggersCleanupRef.current();
-          activeTriggersCleanupRef.current = null;
-        }
-
-        // Initialize cancellation triggers (core defaults + custom developer triggers)
-        const triggers = resolveCancellationTriggers(dockCancellationConfig);
-        const cleanups: (() => void)[] = [];
-        const context: DockCancellationContext = {
-          draggedPanel: panel,
-          originSnapshot: originSnapshotRef.current,
-          cancel: (reason) => handleCancelDock(reason),
-        };
-
-        triggers.forEach((trigger) => {
-          try {
-            const cleanupFn = trigger(context);
-            if (typeof cleanupFn === 'function') cleanups.push(cleanupFn);
-          } catch (err) {
-            console.error('Failed to register dock cancellation trigger:', err);
-          }
-        });
-
-        activeTriggersCleanupRef.current = () => {
-          cleanups.forEach((c) => {
-            try {
-              c();
-            } catch {}
-          });
-        };
-
+        moveEv.preventDefault?.();
+        initDrag();
         cleanup();
       }
     };
@@ -644,16 +720,68 @@ export function useWorkspaceState({
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', cleanup);
       window.removeEventListener('pointercancel', cleanup);
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', cleanup);
     };
 
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', cleanup);
     window.addEventListener('pointercancel', cleanup);
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', cleanup);
   };
+
+  /**
+   * Armed Docking Mode (Touch & Accessibility First)
+   * Tapping a grip handle arms the panel for docking:
+   * - Illuminates all valid drop targets across the workspace.
+   * - Single-tap on any zone commits the dock (WCAG 2.5.7 compliant).
+   * - Dragging moves into spatial dock-drag.
+   * - Tapping again or tapping outside disarms cleanly.
+   */
+  const handleArmDock = useCallback((panel: Panel | null) => {
+    const active = draggedPanelRef.current;
+    if (!panel || (active && active.id === panel.id)) {
+      handleCancelDock('arm-toggle');
+      return;
+    }
+    armTimestampRef.current = Date.now();
+    originSnapshotRef.current = clonePanelSafe(panel);
+    setDraggedPanel(panel);
+    eventBus.publish({ type: 'DOCK_DRAG_START', payload: { panelId: panel.id } });
+
+    // Tear down any previous cancellation listeners
+    if (activeTriggersCleanupRef.current) {
+      activeTriggersCleanupRef.current();
+      activeTriggersCleanupRef.current = null;
+    }
+
+    // In armed mode, the user has tapped to arm, meaning their pointer will release over the grip/panel.
+    // We explicitly exclude cancelOnSelfDrop so releasing the tap does not immediately disarm.
+    const triggers = resolveCancellationTriggers({
+      ...dockCancellationConfig,
+      cancelOnSelfDrop: false,
+    });
+    const cleanups: (() => void)[] = [];
+    const context: DockCancellationContext = {
+      draggedPanel: panel,
+      originSnapshot: originSnapshotRef.current,
+      cancel: (reason) => handleCancelDock(reason),
+    };
+
+    triggers.forEach((trigger) => {
+      try {
+        const cleanupFn = trigger(context);
+        if (typeof cleanupFn === 'function') cleanups.push(cleanupFn);
+      } catch (err) {
+        console.error('Failed to register dock cancellation trigger:', err);
+      }
+    });
+
+    activeTriggersCleanupRef.current = () => {
+      cleanups.forEach((c) => {
+        try {
+          c();
+        } catch {}
+      });
+    };
+  }, [dockCancellationConfig, eventBus, handleCancelDock]);
 
   const handleDropToZone = (zone: ZoneType) => {
     if (!draggedPanel) return;
@@ -700,11 +828,11 @@ export function useWorkspaceState({
       return nextPanels;
     });
 
-    if (zone === 'left' && leftWidth === 0) setLeftWidth(240);
-    if (zone === 'right' && rightWidth === 0) setRightWidth(260);
-    if (zone === 'bottom' && bottomHeight === 0) setBottomHeight(150);
+    if (zone === 'left' && leftWidth === 0) setLeftWidth(initialLeft || 240);
+    if (zone === 'right' && rightWidth === 0) setRightWidth(initialRight || 260);
+    if (zone === 'bottom' && bottomHeight === 0) setBottomHeight(initialBottom || 150);
 
-    triggerLog(`Panel "${draggedPanel.title}" docked back into ${zone.toUpperCase()} zone.`, 'success');
+    triggerLog(`Panel "${draggedPanel.title}" docked back into ${zone.toUpperCase()} zone.`, 'success', 'PANEL_DOCK', { panelId: draggedPanel.id, zone });
     setDraggedPanel(null);
   };
 
@@ -780,13 +908,13 @@ export function useWorkspaceState({
       return nextPanels;
     });
 
-    if (zone === 'left' && leftWidth === 0) setLeftWidth(240);
-    if (zone === 'right' && rightWidth === 0) setRightWidth(260);
-    if (zone === 'bottom' && bottomHeight === 0) setBottomHeight(150);
+    if (zone === 'left' && leftWidth === 0) setLeftWidth(initialLeft || 240);
+    if (zone === 'right' && rightWidth === 0) setRightWidth(initialRight || 260);
+    if (zone === 'bottom' && bottomHeight === 0) setBottomHeight(initialBottom || 150);
 
     const match = panels.find((p) => p.id === id) || draggedPanel;
     if (match) {
-      triggerLog(`Panel "${match.title}" docked back into ${zone.toUpperCase()} zone.`, 'success');
+      triggerLog(`Panel "${match.title}" docked back into ${zone.toUpperCase()} zone.`, 'success', 'PANEL_DOCK', { panelId: id, zone });
     }
   };
 
@@ -824,12 +952,17 @@ export function useWorkspaceState({
 
     const p = panels.find((pan) => pan.id === id);
     if (p) {
-      triggerLog(`Panel "${p.title}" undocked. Transitioned to floating viewport window.`, 'info');
+      triggerLog(`Panel "${p.title}" undocked to floating.`, 'info', 'PANEL_UNDOCK', { panelId: id });
     }
   };
 
   const handleGlobalWindowPointerUp = (e: PointerEvent | MouseEvent) => {
     if (draggedPanel) {
+      // If armed mode was just initiated within 150ms, ignore this pointer release (belongs to the tap that armed it)
+      if (Date.now() - armTimestampRef.current < 150) {
+        return;
+      }
+
       // Unconditionally tear down any active cancellation trigger listeners so they never leak into subsequent clicks
       if (activeTriggersCleanupRef.current) {
         activeTriggersCleanupRef.current();
@@ -924,10 +1057,22 @@ export function useWorkspaceState({
                 },
               };
 
-              const combinedTabs =
-                existingTabs.length > 0
-                  ? [...existingTabs.filter((t) => t.id !== draggedPanel.id), draggedTab]
-                  : [targetTab, draggedTab];
+              // Support exact tab insertion index from data-tab-index attribute
+              const rawTabIndex = dropZoneEl?.dataset.tabIndex;
+              const insertionIndex = rawTabIndex !== undefined ? parseInt(rawTabIndex, 10) : undefined;
+              const validInsertionIndex = insertionIndex !== undefined && !isNaN(insertionIndex) ? insertionIndex : undefined;
+
+              let combinedTabs: TabItem[];
+              if (existingTabs.length > 0) {
+                const base = existingTabs.filter((t) => t.id !== draggedPanel.id);
+                if (validInsertionIndex !== undefined && validInsertionIndex >= 0 && validInsertionIndex <= base.length) {
+                  combinedTabs = [...base.slice(0, validInsertionIndex), draggedTab, ...base.slice(validInsertionIndex)];
+                } else {
+                  combinedTabs = [...base, draggedTab];
+                }
+              } else {
+                combinedTabs = [targetTab, draggedTab];
+              }
 
               nextPanels[targetIdx] = {
                 ...target,
@@ -978,7 +1123,9 @@ export function useWorkspaceState({
           `Panel "${draggedPanel.title}" ${
             targetZone === 'center' ? 'stacked with' : 'docked inside'
           } panel (ID: ${parentId}) at ${targetZone.toUpperCase()}.`,
-          'success'
+          'success',
+          'PANEL_DOCK',
+          { panelId: draggedPanel.id, targetZone, parentId }
         );
         setDraggedPanel(null);
         return;
@@ -1040,7 +1187,7 @@ export function useWorkspaceState({
         return nextPanels;
       });
 
-      triggerLog(`Floating panel "${draggedPanel.title}" moved to (${x}, ${y}).`, 'info');
+      triggerLog(`Floating panel "${draggedPanel.title}" moved to (${x}, ${y}).`, 'info', 'RESIZE', { panelId: draggedPanel.id, x, y });
       setDraggedPanel(null);
     }
   };
@@ -1049,12 +1196,10 @@ export function useWorkspaceState({
     if (draggedPanel) {
       window.addEventListener('pointerup', handleGlobalWindowPointerUp);
       window.addEventListener('pointercancel', handleGlobalWindowPointerUp);
-      window.addEventListener('mouseup', handleGlobalWindowPointerUp);
     }
     return () => {
       window.removeEventListener('pointerup', handleGlobalWindowPointerUp);
       window.removeEventListener('pointercancel', handleGlobalWindowPointerUp);
-      window.removeEventListener('mouseup', handleGlobalWindowPointerUp);
     };
   }, [draggedPanel, maxZIndex]);
 
@@ -1068,6 +1213,11 @@ export function useWorkspaceState({
       const sortedFloating = [...floatingList].sort(
         (a, b) => (a.floatingPos?.zIndex || 600) - (b.floatingPos?.zIndex || 600)
       );
+
+      // If target panel is already the top-most floating panel, no-op to eliminate React churn
+      if (sortedFloating.length > 0 && sortedFloating[sortedFloating.length - 1].id === id) {
+        return prev;
+      }
 
       // Re-index from base 600 upwards, placing target panel at the very top (highest zIndex)
       const nonTargetFloating = sortedFloating.filter((p) => p.id !== id);
@@ -1097,7 +1247,7 @@ export function useWorkspaceState({
   };
 
   const handleFocusPanel = (id: string) => {
-    setFocusedPanelId(id);
+    setFocusedPanelId((prev) => (prev === id ? prev : id));
     handleWindowFocus(id);
   };
 
@@ -1131,7 +1281,7 @@ export function useWorkspaceState({
       if (focusedPanelId === id) {
         setFocusedPanelId(null);
       }
-      triggerLog(`Closed panel: "${act.title}"`, 'warn');
+      triggerLog(`Closed panel: "${act.title}"`, 'warn', 'PANEL_CLOSE', { panelId: id, title: act.title });
     }
   };
 
@@ -1167,9 +1317,9 @@ export function useWorkspaceState({
       );
 
       if (!win) {
-        triggerLog(`Popout popup blocked by browser settings! Please enable popups.`, 'warn');
+        triggerLog(`Popout popup blocked by browser settings! Please enable popups.`, 'warn', 'PANEL_POPOUT', { panelId: id, error: 'blocked' });
       } else {
-        triggerLog(`Detached panel "${act.title}" into independent window.`, 'success');
+        triggerLog(`Detached panel "${act.title}" into independent window.`, 'success', 'PANEL_POPOUT', { panelId: id, title: act.title });
       }
 
       if (focusedPanelId === id) {
@@ -1197,7 +1347,9 @@ export function useWorkspaceState({
           const toggled = CollapseManager.toggle(p, (p.collapseMode as any) || 'icon-only');
           triggerLog(
             `Panel "${p.title}" ${toggled.isCollapsed ? 'collapsed (folded)' : 'restored (unfolded)'}.`,
-            'info'
+            'info',
+            'PANEL_COLLAPSE',
+            { panelId: id, isCollapsed: toggled.isCollapsed }
           );
           return toggled;
         }
@@ -1262,7 +1414,7 @@ export function useWorkspaceState({
       }
       return [...prev, newPanel];
     });
-    triggerLog(`Created panel: "${config.title}"`, 'success');
+    triggerLog(`Created panel: "${config.title}"`, 'success', 'PANEL_CREATE', { panelId: newPanel.id, title: config.title, type: config.type });
     return newPanel;
   };
 
@@ -1317,6 +1469,7 @@ export function useWorkspaceState({
     handleDeleteActiveLayout,
     handleResetLayouts,
     handlePanelDragStart,
+    handleArmDock,
     handleDropToZone,
     handleDockFloatingPanel,
     handleCancelDock,

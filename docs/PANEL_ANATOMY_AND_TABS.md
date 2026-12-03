@@ -52,6 +52,7 @@ Priority 4: Grip      ──(Fallback)──────────────
 ```
 
 - **Single Source of Truth (`PanelControls`)**: Buttons (Fullscreen, Popout, Undock/Dock, Collapse, Close) are derived once from panel constraints (`closable`, `collapsible`, `popoutable`, `undockable`, `fullscreenable`) and active callbacks.
+- **Configurable Control Filtering (`controlFilter`)**: Selective rendering via `controlFilter?: ControlButtonId[]` or `panel.state.controlFilter = ['close']`. Enables unified headers to render only the `X` button while allowing other headers to render full or custom subsets.
 - **Invariant**: Only the designated winning host renders `PanelControls`. Lower primitives automatically suppress duplicate controls.
 - **Registry Manager Normalization**: Receives zero special-casing; it is treated strictly like any other core panel in the engine.
 
@@ -76,8 +77,12 @@ Priority 4: Grip      ──(Fallback)──────────────
   - Window handle location (`handleLocation`) targets container edges (`top`, `bottom`, `left`, `right`). When positioned vertically, the dynamic `full-width` grip automatically tracks container height via ResizeObserver and calculates vertical dot matrices that span the full container height.
   - Body contents are isolated from layout shifts: only the header orientation and outer container flex direction adapt, avoiding full body re-renders.
 * **Dual-Tier Tab Architecture**:
-  - **Toolkit Core (`/src/toolkit/TabManager.ts`)**: Pure mathematical shifting (`reorderTabArray`), active tab resolution, and atomic state transitions via `AweStore`.
+  - **Toolkit Core (`/src/toolkit/TabManager.ts`)**: Pure mathematical shifting (`reorderTabArray`), active tab resolution, target-index stack insertion (`TabManager.stackPanels`), and atomic state transitions via `AweStore`.
   - **Toolkit Extended (`/src/toolkit-extended/TabManager.tsx`)**: High-level visual orchestrator that renders tabbed panels in any leaf, window bar, or floating palette.
+* **Imperative 120Hz Sortable Reordering & Exact-Index Insertion**:
+  - **Direct Pointer Capture & Zero Churn**: Like Splitter resizing, tab strip reordering caches bounding boxes at drag initiation and shifts sibling tabs directly via CSS `transform: translate3d(...)` with cubic-bezier easing. No React component re-renders fire during active pointer motion.
+  - **Atomic Commit on Release**: Sibling transforms clear instantly on pointer release and the target index is committed to the state reducer in a single atomic transaction.
+  - **Exact Index Drop Support**: Docking over tabbed center zones supports `data-tab-index` positioning, allowing dragged tabs or external panels to splice directly into any slot in the tab array rather than appending blindly to the end.
 * **Stacking vs. Grouping**:
   - **Stacking (`Stack`)**: Multiple panels occupy the same spatial footprint, toggled via `PanelHeader` tabs. Only one active panel is visible at a time.
   - **Grouping (`Window`)**: An envelope container (`variant: 'window'`) tiling multiple simultaneously visible child panels with a unified group titlebar.
@@ -94,10 +99,13 @@ import { TabManager } from './toolkit-extended';
   onAddTab={() => console.log('Add tab')}
 />
 
-// Toolkit Core: Pure data operations
+// Toolkit Core: Pure data operations with optional targetIndex
 CoreTabManager.reorder(panel, fromIndex, toIndex, (panelId, updates) => {
   console.log(`Updated tabs for panel ${panelId}:`, updates.state.tabs);
 });
+
+// Stacking with exact target index insertion
+CoreTabManager.stackPanels(targetPanel, sourcePanel, onUpdate, onCloseSource, targetIndex);
 ```
 
 ---

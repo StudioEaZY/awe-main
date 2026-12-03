@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { Panel } from '../../toolkit/types';
+import { ControlButtonId } from '../../toolkit/PanelControls';
 import { globalHeaderRegistry, ExtendedControlHost } from './HeaderRegistry';
 
 export type HeaderPreset = 'standard' | 'compact';
@@ -22,6 +23,8 @@ export interface HeaderControlsResult {
   shouldRenderHeaderControls: boolean;
   /** Whether the OS titlebar (UpperHeader) should be shown at all */
   hasTitlebar: boolean;
+  /** Allowed control buttons list resolved from panel.state or header variant */
+  controlFilter?: ControlButtonId[];
 }
 
 /**
@@ -89,12 +92,15 @@ export function useHeaderControls(
       preset !== 'compact' &&
       panel.headerVariant !== 'unified';
 
+    const controlFilter = panel.state?.controlFilter || variantDef?.controlFilter;
+
     return {
       activeHost,
       shouldRenderTitlebarControls: activeHost === 'titlebar',
       shouldRenderSubheaderControls: activeHost === 'subheader',
       shouldRenderHeaderControls: activeHost === 'header',
       hasTitlebar,
+      controlFilter,
     };
   }, [panel, isFloating, preset, overrideHost]);
 }

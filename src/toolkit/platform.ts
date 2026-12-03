@@ -14,6 +14,171 @@ export type WindowControlsPosition = 'left' | 'right';
 export type MenuBarMode = 'global' | 'in-window' | 'hidden';
 
 /**
+ * Host desktop/web shell runtime identifier.
+ * Open-string union so custom native shells can register without modifying Core.
+ */
+export type HostShellKind = 'web' | 'tauri' | 'electron' | 'cef-winit' | (string & {});
+
+/**
+ * Native OS window drag delegation strategy:
+ * - 'attribute': Emits `data-tauri-drag-region` (Tauri webview default).
+ * - 'css-region': Applies `-webkit-app-region: drag` / `no-drag` via `[data-awe-css-drag-region="true"]`
+ *   (Electron and CEF `CefDragHandler::OnDraggableRegionsChanged`).
+ * - 'ipc': Invokes `bridge.startWindowDrag()` on primary pointerDown
+ *   (CEF + winit `Window::drag_window()`, WebView2, custom native shells).
+ * - 'hybrid': Emits both `data-tauri-drag-region` + CSS drag region attributes and IPC fallback.
+ */
+export type HostDragMode = 'attribute' | 'css-region' | 'ipc' | 'hybrid';
+
+export type HostResizeDirection = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
+
+/**
+ * Host OS window bridge contract.
+ * Decouples AWE's AppFrame and titlebar primitives from any single desktop wrapper
+ * (Tauri, CEF + winit, Electron, WebView2, or pure browser).
+ */
+export interface HostWindowBridge {
+  readonly kind: HostShellKind;
+  readonly dragMode: HostDragMode;
+  readonly startWindowDrag?: () => void;
+  readonly startWindowResize?: (direction: HostResizeDirection) => void;
+  readonly minimize?: () => void;
+  readonly toggleMaximize?: () => void;
+  readonly close?: () => void;
+}
+
+export interface CefWinitBridgeOptions {
+  /** Defaults to 'ipc' when `startWindowDrag` is provided, otherwise 'css-region'. */
+  readonly dragMode?: 'ipc' | 'css-region' | 'hybrid';
+  readonly startWindowDrag?: () => void;
+  readonly startWindowResize?: (direction: HostResizeDirection) => void;
+  readonly minimize?: () => void;
+  readonly toggleMaximize?: () => void;
+  readonly close?: () => void;
+}
+
+export interface HostDragRegionAttributes {
+  readonly 'data-awe-drag-region'?: 'true';
+  readonly 'data-tauri-drag-region'?: 'true';
+  readonly 'data-awe-css-drag-region'?: 'true';
+}
+
+/** Default bridge preserving Tauri `data-tauri-drag-region` compatibility. */
+export const DEFAULT_TAURI_HOST_BRIDGE: HostWindowBridge = {
+  kind: 'tauri',
+  dragMode: 'attribute',
+};
+
+/** Preset bridge for Electron / Chromium `-webkit-app-region` shells. */
+export const ELECTRON_HOST_BRIDGE: HostWindowBridge = {
+  kind: 'electron',
+  dragMode: 'css-region',
+};
+
+/**
+ * Factory for CEF + winit host shells.
+ * Supports both JS->Rust IPC (`winit::window::Window::drag_window()`) and
+ * CEF `CefDragHandler::OnDraggableRegionsChanged` (`-webkit-app-region`).
+ */
+export function createCefWinitBridge(options: CefWinitBridgeOptions = {}): HostWindowBridge {
+  const dragMode = options.dragMode ?? (options.startWindowDrag ? 'ipc' : 'css-region');
+  return {
+    kind: 'cef-winit',
+    dragMode,
+    startWindowDrag: options.startWindowDrag,
+    startWindowResize: options.startWindowResize,
+    minimize: options.minimize,
+    toggleMaximize: options.toggleMaximize,
+    close: options.close,
+  };
+}
+
+const HOST_DRAG_EXCLUDED_SELECTOR =
+  '[data-awe-no-drag="true"], .window-control-btn, .panel-header-btn, [data-dock-handle="true"], button, a, input, select, textarea, [role="button"], [contenteditable="true"]';
+
+/**
+ * Returns true if the event target is an interactive or explicitly excluded element
+ * that must not initiate a native OS window drag or titlebar maximize toggle.
+ */
+export function isHostDragExcludedTarget(target: EventTarget | null): boolean {
+  if (!target || typeof (target as { closest?: unknown }).closest !== 'function') {
+    return false;
+  }
+  return Boolean((target as Element).closest(HOST_DRAG_EXCLUDED_SELECTOR));
+}
+
+const EMPTY_DRAG_ATTRIBUTES: HostDragRegionAttributes = {};
+const ATTRIBUTE_DRAG_PROPS: HostDragRegionAttributes = {
+  'data-awe-drag-region': 'true',
+  'data-tauri-drag-region': 'true',
+};
+const CSS_REGION_DRAG_PROPS: HostDragRegionAttributes = {
+  'data-awe-drag-region': 'true',
+  'data-awe-css-drag-region': 'true',
+};
+const IPC_DRAG_PROPS: HostDragRegionAttributes = {
+  'data-awe-drag-region': 'true',
+};
+const HYBRID_DRAG_PROPS: HostDragRegionAttributes = {
+  'data-awe-drag-region': 'true',
+  'data-tauri-drag-region': 'true',
+  'data-awe-css-drag-region': 'true',
+};
+
+/**
+ * Resolves static, zero-allocation DOM attributes for a host window drag region
+ * based on the active HostWindowBridge.
+ */
+export function getHostDragRegionAttributes(
+  enabled: boolean,
+  bridge: HostWindowBridge = globalPlatformRegistry.getHostBridge()
+): HostDragRegionAttributes {
+  if (!enabled) return EMPTY_DRAG_ATTRIBUTES;
+  switch (bridge.dragMode) {
+    case 'attribute':
+      return ATTRIBUTE_DRAG_PROPS;
+    case 'css-region':
+      return CSS_REGION_DRAG_PROPS;
+    case 'ipc':
+      return IPC_DRAG_PROPS;
+    case 'hybrid':
+      return HYBRID_DRAG_PROPS;
+  }
+}
+
+/**
+ * Triggers native host window dragging on primary pointerDown when the active bridge
+ * uses 'ipc' or 'hybrid' drag mode (e.g. CEF + winit `Window::drag_window()`).
+ * Returns true if the host bridge handled the drag.
+ */
+export function handleHostDragPointerDown(
+  e: { readonly button?: number; readonly target: EventTarget | null },
+  bridge: HostWindowBridge = globalPlatformRegistry.getHostBridge()
+): boolean {
+  if (bridge.dragMode !== 'ipc' && bridge.dragMode !== 'hybrid') return false;
+  if (!bridge.startWindowDrag) return false;
+  if (e.button !== undefined && e.button !== 0) return false;
+  if (isHostDragExcludedTarget(e.target)) return false;
+  bridge.startWindowDrag();
+  return true;
+}
+
+/**
+ * Triggers native host window maximize/restore on titlebar double-click when the
+ * active bridge provides `toggleMaximize`.
+ * Returns true if the host bridge handled the action.
+ */
+export function handleHostDragDoubleClick(
+  e: { readonly target: EventTarget | null },
+  bridge: HostWindowBridge = globalPlatformRegistry.getHostBridge()
+): boolean {
+  if (!bridge.toggleMaximize) return false;
+  if (isHostDragExcludedTarget(e.target)) return false;
+  bridge.toggleMaximize();
+  return true;
+}
+
+/**
  * Open-string union for accent color tokens.
  * Allows core to define standard OS & branding presets ('sky', 'blue', 'indigo', 'purple',
  * 'pink', 'emerald', 'amber', 'rose', 'slate', 'system') while fully allowing custom hex,
@@ -100,7 +265,25 @@ export const PLATFORM_PRESETS: Record<'macos' | 'windows' | 'linux', PlatformCon
 export class PlatformRegistry {
   private overrideMode: PlatformType = 'auto';
   private accentColorOverride: AccentColor | null = null;
+  private hostBridge: HostWindowBridge = DEFAULT_TAURI_HOST_BRIDGE;
   private readonly listeners = new Set<(config: PlatformConfig, mode: PlatformType) => void>();
+
+  /**
+   * Gets the currently registered native/web host window bridge.
+   */
+  public getHostBridge(): HostWindowBridge {
+    return this.hostBridge;
+  }
+
+  /**
+   * Registers a host window bridge (e.g. CEF + winit, Tauri, Electron, custom shell).
+   * Emits an update so mounted AppFrame/titlebar surfaces refresh their drag attributes.
+   */
+  public setHostBridge(bridge: HostWindowBridge): void {
+    if (this.hostBridge === bridge) return;
+    this.hostBridge = bridge;
+    this.notifyListeners();
+  }
 
   /**
    * Gets the currently active platform configuration.

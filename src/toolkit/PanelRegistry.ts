@@ -35,19 +35,40 @@ export interface PanelDefinition {
 export class PanelRegistry {
   private definitions = new Map<string, PanelDefinition>();
 
+  register(definition: PanelDefinition): void;
   register(
     type: string,
     component: React.ComponentType<any>,
+    category?: PanelCategory,
+    options?: Partial<Omit<PanelDefinition, 'type' | 'component' | 'category'>>
+  ): void;
+  register(
+    typeOrDef: string | PanelDefinition,
+    component?: React.ComponentType<any>,
     category: PanelCategory = 'core',
     options?: Partial<Omit<PanelDefinition, 'type' | 'component' | 'category'>>
-  ) {
+  ): void {
+    if (typeof typeOrDef === 'object' && typeOrDef !== null) {
+      const def = typeOrDef;
+      const determinedSource: PanelSource = def.source || (
+        def.category === 'app-frame' ? 'system' : 'developer'
+      );
+      this.definitions.set(def.type, {
+        ...def,
+        source: determinedSource,
+        isUserEditable: def.isUserEditable ?? (determinedSource === 'user'),
+      });
+      return;
+    }
+
+    const type = typeOrDef as string;
     const determinedSource: PanelSource = options?.source || (
       category === 'app-frame' ? 'system' : 'developer'
     );
 
     this.definitions.set(type, {
       type,
-      component,
+      component: component!,
       category,
       source: determinedSource,
       tags: options?.tags,

@@ -1,58 +1,73 @@
-import { useRef, useCallback } from 'react';
+import { useRef, useCallback, useContext } from 'react';
 import { Panel } from '../../toolkit/types';
 import { PanelDragEvent, getTouchSlop, hasExceededTouchSlop, isPrimaryPointer } from '../../toolkit/touchSlop';
+import { WorkspaceContext } from '../../toolkit/WorkspaceContext';
 import { useTouchMode } from './TouchModeContext';
 
 export interface UseTouchHoldGestureOptions {
   panel: Panel;
   onDockDragStart: (e: PanelDragEvent) => void;
   onMoveDragStart?: (e: PanelDragEvent) => void;
+  onArmDock?: (panel: Panel | null) => void;
+  isArmed?: boolean;
   isTouchModeOverride?: boolean;
   allowMoveFallback?: boolean;
 }
 
 /**
  * useTouchHoldGesture (Toolkit Extended)
- * Standardizes drag-start logic across all handle components.
+ * Standardizes drag-start and armed docking logic across all panel handles.
  *
- * In Touch Mode:
- * - Implements a 400ms press-and-hold timer before dock-drop zones activate.
- * - Handles on grip initiate docking directly, suppressing window move dragging so panels can drop on self to cancel.
- * - Reaching 400ms without movement triggers haptic vibration and engages docking drop zones.
+ * In Touch Mode (Armed Docking):
+ * 1. Tapping the grip handle arms the panel for docking (`onArmDock`), illuminating all drop zones.
+ * 2. Single-tap on any zone commits the dock. Tapping the grip/backdrop again disarms cleanly.
+ * 3. Dragging while armed engages live spatial dock-drag.
+ * 4. Dragging while NOT armed immediately falls back to window move drag (zero accidental docks).
+ * Zero 400ms hold gate timer. Instantaneous, tactile, WCAG 2.5.7 compliant.
  */
 export function useTouchHoldGesture({
   panel,
   onDockDragStart,
   onMoveDragStart,
+  onArmDock,
+  isArmed = false,
   isTouchModeOverride,
-  allowMoveFallback = false,
+  allowMoveFallback = true,
 }: UseTouchHoldGestureOptions) {
+  const workspaceCtx = useContext(WorkspaceContext);
+  const effectiveOnArmDock = onArmDock || workspaceCtx?.actions?.onArmDock;
+  const effectiveIsArmed =
+    isArmed ||
+    Boolean(workspaceCtx?.draggedPanel && workspaceCtx.draggedPanel.id === panel.id);
+
   const {
     isTouchMode: globalTouchMode,
-    holdDurationMs,
-    startHoldRing,
-    completeHoldRing,
-    cancelHoldRing,
+    isSimulatedTouch,
     triggerHaptic,
     triggerNotification,
   } = useTouchMode();
 
-  const isTouchMode = isTouchModeOverride !== undefined ? isTouchModeOverride : globalTouchMode;
+  const isTouchMode =
+    isTouchModeOverride !== undefined
+      ? isTouchModeOverride
+      : (globalTouchMode ||
+         isSimulatedTouch ||
+         (typeof document !== 'undefined' &&
+           (document.documentElement.getAttribute('data-awe-touch-mode') === 'true' ||
+            document.documentElement.getAttribute('data-awe-simulated-touch') === 'true')));
 
   const gestureRef = useRef<{
-    timerId: any;
     startX: number;
     startY: number;
+    startTime: number;
     slop: number;
-    holdCompleted: boolean;
     gestureMoved: boolean;
     pointerId: number;
   }>({
-    timerId: null,
     startX: 0,
     startY: 0,
+    startTime: 0,
     slop: 8,
-    holdCompleted: false,
     gestureMoved: false,
     pointerId: -1,
   });
@@ -62,8 +77,10 @@ export function useTouchHoldGesture({
       if (!isPrimaryPointer(e)) return;
       e.stopPropagation();
 
-      // If NOT in Touch Mode: immediately engage normal docking handle behavior
-      if (!isTouchMode) {
+      const isTouchActive = isTouchMode;
+
+      // If NOT in Touch Mode: immediately engage normal desktop docking handle behavior for all pointers (mouse, touch, pen)
+      if (!isTouchActive) {
         onDockDragStart(e);
         return;
       }
@@ -75,98 +92,80 @@ export function useTouchHoldGesture({
 
       // Reset gesture tracking
       const g = gestureRef.current;
-      if (g.timerId) clearTimeout(g.timerId);
-
       g.startX = clientX;
       g.startY = clientY;
+      g.startTime = Date.now();
       g.slop = slop;
-      g.holdCompleted = false;
       g.gestureMoved = false;
       g.pointerId = pointerId;
 
-      // Start the visual radial progress ring around the touch point
-      startHoldRing(clientX, clientY, holdDurationMs);
-
-      // Start 400ms hold timer
-      g.timerId = setTimeout(() => {
-        if (!g.gestureMoved) {
-          g.holdCompleted = true;
-          completeHoldRing();
-          triggerHaptic([30, 20, 30]);
-          triggerNotification(`Docking engaged for "${panel.title}". Drag to any zone to dock.`);
-          cleanup();
-          onDockDragStart(e);
-        }
-      }, holdDurationMs);
-
-      const cleanup = () => {
-        if (g.timerId) {
-          clearTimeout(g.timerId);
-          g.timerId = null;
-        }
-        cancelHoldRing();
-        window.removeEventListener('pointermove', onPointerMove);
-        window.removeEventListener('pointerup', onPointerUp);
-        window.removeEventListener('pointercancel', onPointerUp);
-        window.removeEventListener('keydown', onKeyDown);
-        window.removeEventListener('contextmenu', onContextMenu);
+      const cleanupArmedListeners = () => {
+        window.removeEventListener('pointermove', onArmedPointerMove);
+        window.removeEventListener('pointerup', onArmedPointerUp);
+        window.removeEventListener('pointercancel', onArmedPointerUp);
       };
 
-      const onKeyDown = (keyEv: KeyboardEvent) => {
-        if (keyEv.key === 'Escape' || keyEv.key === 'Esc') {
-          cleanup();
-        }
-      };
-
-      const onContextMenu = () => {
-        cleanup();
-      };
-
-      const onPointerMove = (moveEv: PointerEvent) => {
+      const onArmedPointerMove = (moveEv: PointerEvent) => {
         if (g.pointerId !== -1 && moveEv.pointerId !== g.pointerId) return;
 
         const dx = moveEv.clientX - g.startX;
         const dy = moveEv.clientY - g.startY;
 
-        if (!g.holdCompleted && !g.gestureMoved) {
-          if (hasExceededTouchSlop(dx, dy, g.slop)) {
-            if (g.timerId) {
-              clearTimeout(g.timerId);
-              g.timerId = null;
-            }
-            g.gestureMoved = true;
-            cancelHoldRing();
+        if (!g.gestureMoved && hasExceededTouchSlop(dx, dy, g.slop)) {
+          g.gestureMoved = true;
+          cleanupArmedListeners();
 
-            cleanup();
+          if (effectiveIsArmed) {
+            // Step 3: Armed panel dragged -> live spatial dock drag
+            (moveEv as any).startImmediate = true;
+            onDockDragStart(moveEv);
+          } else {
+            // Requirement 1: Dragging while not armed -> window move drag
             if (allowMoveFallback && onMoveDragStart) {
-              onMoveDragStart(e);
-            } else {
-              // Grip handle initiates docking drag directly, never forcing window move drag
-              onDockDragStart(e);
+              (moveEv as any).isTouchMoveFallback = true;
+              onMoveDragStart(moveEv);
             }
           }
         }
       };
 
-      const onPointerUp = () => {
-        cleanup();
+      const onArmedPointerUp = (upEv: PointerEvent) => {
+        cleanupArmedListeners();
+        if (g.pointerId !== -1 && upEv.pointerId !== g.pointerId) return;
+
+        // If pointer released without exceeding slop: It was a TAP!
+        if (!g.gestureMoved) {
+          const elapsed = Date.now() - g.startTime;
+          if (elapsed < 600) {
+            if (effectiveOnArmDock) {
+              if (effectiveIsArmed) {
+                // Tapping armed panel/grip cancels arming
+                effectiveOnArmDock(null);
+                triggerHaptic([15]);
+                triggerNotification('Docking disarmed.');
+              } else {
+                // Tapping unarmed grip arms panel
+                effectiveOnArmDock(panel);
+                triggerHaptic([30, 20]);
+                triggerNotification(`"${panel.title}" armed for docking. Tap any zone to dock.`);
+              }
+            }
+          }
+        }
       };
 
-      window.addEventListener('pointermove', onPointerMove);
-      window.addEventListener('pointerup', onPointerUp);
-      window.addEventListener('pointercancel', onPointerUp);
-      window.addEventListener('keydown', onKeyDown);
-      window.addEventListener('contextmenu', onContextMenu);
+      window.addEventListener('pointermove', onArmedPointerMove);
+      window.addEventListener('pointerup', onArmedPointerUp);
+      window.addEventListener('pointercancel', onArmedPointerUp);
     },
     [
       isTouchMode,
-      holdDurationMs,
-      panel.title,
+      effectiveIsArmed,
+      effectiveOnArmDock,
+      panel,
       onDockDragStart,
       onMoveDragStart,
-      startHoldRing,
-      completeHoldRing,
-      cancelHoldRing,
+      allowMoveFallback,
       triggerHaptic,
       triggerNotification,
     ]
@@ -175,6 +174,7 @@ export function useTouchHoldGesture({
   return {
     handlePointerDown,
     isTouchMode,
+    isArmed: effectiveIsArmed,
   };
 }
 

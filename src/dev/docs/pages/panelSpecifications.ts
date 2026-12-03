@@ -62,12 +62,19 @@ export function MyCustomHeader({ panel, isFloating, onClose }: MyHeaderProps) {
 
 ## 🏛️ Extended Header Presets & HeaderRegistry (\`/src/toolkit-extended/headers/\`)
 
-Toolkit Extended provides ready-to-use desktop components and an opt-in hook (\`useHeaderControls\`) encapsulating 2 standard desktop presets:
-1. **Preset 1: Standard Desktop (\`<StandardDesktopHeader />\`)**: Floating titlebar + docked subheader controls.
-2. **Preset 2: Compact Unified (\`<CompactUnifiedHeader />\`)**: Single 24px toolbar row hosting controls.
+Toolkit Extended provides 3 production-grade desktop header components and a central \`HeaderRegistry\`:
+1. **Preset 1: Decoupled Desktop (\`<DecoupledDesktopHeader />\`) [Default]**: Strict 4-tier hierarchy (Titlebar > Header/Tabs > Subheader/Handles).
+2. **Preset 2: Standard Unified Desktop (\`<StandardDesktopHeader />\`) & Compact (\`<CompactUnifiedHeader />\`)**: Single row toolbar with headroom-measured titles and orientation handshake.
+3. **Preset 3: Tab-First Desktop (\`<TabFirstDesktopHeader />\`)**: Tab strip acts as primary header and control host from initialization.
 
 \`\`\`typescript
-import { globalHeaderRegistry, StandardDesktopHeader, CompactUnifiedHeader, useHeaderControls } from '@/toolkit-extended';
+import {
+  globalHeaderRegistry,
+  DecoupledDesktopHeader,
+  StandardDesktopHeader,
+  TabFirstDesktopHeader,
+  useHeaderControls,
+} from '@/toolkit-extended';
 
 // Register custom header variant in Extended
 globalHeaderRegistry.register({
@@ -77,11 +84,14 @@ globalHeaderRegistry.register({
 });
 \`\`\`
 
+> [!NOTE]
+> All 3 Header Design Styles are production variants in \`@/toolkit-extended/headers/variants/\`. Interactive playground gadgets (\`SystemSwitcher\`, \`SystemRegistry\`, and \`Alt+1/2/3\` key listeners) live strictly in \`@/toolkit-extended/labs/system-switcher\` and are isolated from production shipping apps.
+
 
 ## Primitive Breakdown (The 5 Decoupled Primitives)
 
-1. **PanelTitlebar (UpperHeader)**: Houses all window control-buttons and window move drag handles (minimize/collapse, maximize/fullscreen, undock, popout, close). Suppressed when docked.
-2. **PanelHeader (Tab / Tab Strip) & TabManager**: **Reserved for tabs (Primitive 2)**. Sits directly below Titlebar and strictly above Subheader. Renders single tabs (\`isTab: true\`) or multi-tab strips (\`panel.state.tabs\`) with configurable orientations (\`tabPosition: 'top' | 'left' | 'right' | 'bottom'\`) and real-time drag-and-drop tab reordering via \`TabManager\` (Core math: \`/src/toolkit/TabManager.ts\`, UI component: \`/src/toolkit-extended/TabManager.tsx\`). Zero body re-renders on tab position shifts.
+1. **PanelTitlebar (UpperHeader) & PanelControls**: Houses window control buttons and window move drag handles (minimize/collapse, maximize/fullscreen, undock, popout, close). Suppressed when docked. Supports selective button rendering via \`controlFilter?: ControlButtonId[]\` (prop or \`panel.state.controlFilter\`), allowing unified headers to cleanly render only the close \`X\` button.
+2. **PanelHeader (Tab / Tab Strip) & TabManager**: **Reserved for tabs (Primitive 2)**. Sits directly below Titlebar and strictly above Subheader. Renders single tabs (\`isTab: true\`) or multi-tab strips (\`panel.state.tabs\`) with configurable orientations (\`tabPosition: 'top' | 'left' | 'right' | 'bottom'\`). Features **imperative 120Hz sortable tab reordering** using direct CSS \`translate3d\` transforms (zero React component re-renders during drag, atomic commit on release), exact-index docking via \`data-tab-index\`, and gesture safety by construction to isolate live gestures from concurrent async React reconciliations. Zero body re-renders on tab position shifts.
 3. **PanelSubheader**: Dedicated container for secondary menus, toolbars, docking handles, and core strips. Sits between Header and Body. Supports \`orientation="row" | "col"\`.
 4. **PanelHandle**: Initiates docking (\`onDockDragStart\`). Allows docking, but **NOT undocking** by default (undocking belongs to titlebar or context menu). Visual textures are resolved dynamically from \`GripRegistry\` (\`dots-2x3\`, \`hamburger\`, \`full-width\`, or custom registered grips).
 5. **PanelBody**: Blank box hosting panel content. On \`core\` panels, automatically exposes inward drop zones (\`top\`, \`bottom\`, \`left\`, \`right\`, \`center\`).
@@ -123,33 +133,38 @@ Specialized touch-first radial panels (\`/src/toolkit-extended/circle-panel/\`) 
   2. \`headerPlacement: 'top'\`: Compact unified pill header floating above the circle with a \`dots-2x3\` grip handle. Container uses \`overflow-visible\` to prevent clipping.
   3. \`headerPlacement: 'frameless'\`: Completely borderless, transient radial menu with no visible handle or hub—designed for auto-closing radial menus summoned via gestures or cursor shortcuts.
 - **Default Touch Mode**:
-  - Gated 400ms press-and-hold docking gesture enabled out of the box (\`touchMode: true\`) to prevent accidental docking when tapping tools on touchscreens.
+  - Armed docking mode enabled out of the box (\`touchMode: true\`) with tap-to-arm grip gesture, preventing accidental docking when selecting radial tools on touchscreens.
   - Can be manually disabled by developers via \`touchMode={false}\` or \`panel.state.touchMode = false\`.
 - **Keyboard Shortcut**: \`Alt+Shift+C\` (\`awe.panel.create-radial\`) instantiates a new Radial Action Dial.
 
 ---
 
-## 🏛️ The 3 Distinct Panel Systems (\`/src/toolkit-extended/lab_learn/systems/\`)
+## 🏛️ The 3 Production Header Variants (\`/src/toolkit-extended/headers/variants/\`)
 
 > [!NOTE]
-> **System 2/3 Graduation Rule**: The system switcher and hotkeys live in the \`/lab_learn/\` educational playground. If a finished production app needs System 2 (Decoupled) or System 3 (Tab-first), it clones the header component into its app or graduates it into \`@/toolkit-extended/headers/\` as a pure component without dev switcher hotkeys.
+> **Production Variants vs Labs Workbench**: The 3 header design styles (\`UnifiedHeaders.tsx\`, \`DecoupledHeaders.tsx\`, and \`TabFirstHeaders.tsx\`) are first-class production components in \`@/toolkit-extended/headers/variants/\`. The interactive switcher widget and \`Alt+1/2/3\` hotkeys live strictly in \`@/toolkit-extended/labs/system-switcher/\`.
 
-1. **System 1: Unified Desktop (\`system1-unified\` - EaZY Default - \`Alt + 1\`)**:
+1. **System 1: Unified Desktop (\`UnifiedHeaders.tsx\` - EaZY Default - \`Alt + 1\`)**:
    - **Standard Panels**: Single unified header row (\`PanelHandle\` + title + dynamic window controls up to 3 max based on available width, \`X\` always rendered).
    - **Headroom-Aware Title Visibility**: Measures container width against the handle width and window control buttons. If available headroom is less than 50px, the title text is automatically suppressed to prevent clipping.
    - **Zig-Style Orientation Handshake**: Synchronous request-reply event handshake (\`awe:panel-orientation-req\` -> target body calculates layout metrics -> emits \`awe:panel-orientation-ack\` with updated dimensions -> container applies new bounds atomically).
    - **Tactile Corner Dot Resize Handle**: Custom 10-dot matrix SVG resize handle (\`CornerDotResizeHandle\`) providing responsive diagonal grab interaction.
    - **Core & Window Panels**: Classic Titlebar when floating + Subheader with role-mapped grips (\`hamburger\` for Core, \`full-width\` for Window).
 
-2. **System 2: Decoupled Multi-Tier (\`system2-classic\` - \`Alt + 2\`)**:
+2. **System 2: Decoupled Multi-Tier (\`DecoupledHeaders.tsx\` - \`Alt + 2\`)**:
    - **Standard Panels**: Traditional two-tier layout: floating \`Titlebar\` carrying window title and control buttons + docked \`Subheader\` carrying the compact handle.
    - **Core & Window Panels**: Decoupled multi-tier with clear separation between host OS drag and internal panel docking hotspots.
    - **Priority Cascade**: Titles and control buttons follow the non-redundant cascade and never duplicate between titlebars and subheaders.
 
-3. **System 3: Tab-First Stacking (\`system3-tabfirst\` - \`Alt + 3\`)**:
+3. **System 3: Tab-First Stacking (\`TabFirstHeaders.tsx\` - \`Alt + 3\`)**:
    - **Tabbed From Birth**: Every panel initializes with latent tab capability active (\`isTab: true\`).
    - **Latent Groups & Stacking**: Dropping a panel onto another automatically promotes them to a clean tab strip with inline drag handles and quick tab switching.
    - **High-Density Chrome**: Minimalist header footprint optimized for tool-dense workflows.
+
+> [!TIP]
+> **Universal Grip Interaction (\`handleGripPointerDown\`)**: All header variants route panel handle events through \`handleGripPointerDown\`.
+> - **In Desktop Mode (Touch Mode OFF)**: Dragging the grip handle immediately executes live spatial dock dragging (\`startImmediate: true\` with a 2px micro-slop filter). Dragging the header toolbar moves the floating window. Clicking the grip handle **NEVER ARMS** (arming is strictly disabled for desktop mouse).
+> - **In Touch Mode (Touch Mode ON)**: Tapping the grip handle toggles Armed Docking (\`togglePanelArm\`). Dragging the grip while un-armed defaults cleanly to window move dragging (\`onMoveDragStart\`), preventing accidental docking when repositioning windows with a finger. Dragging while armed executes immediate spatial dock dragging. Switching Touch Mode to OFF auto-disarms any active panel via \`awe:touch-mode-disabled\`.
 
 ---
 
@@ -405,7 +420,7 @@ When a developer wants a panel to dynamically reorganize its tools when docking 
 import React, { useEffect } from 'react';
 import { Copy, Scissors, ClipboardPaste, Group, Trash2 } from 'lucide-react';
 import { usePanelContext } from '../toolkit/WorkspaceContext';
-import { registerOrientationBodyResponder } from '../toolkit-extended/lab_learn/systems/system1-unified/orientationHandshake';
+import { registerOrientationBodyResponder } from '../toolkit-extended/headers/variants/UnifiedHeaders';
 
 export default function QuickActionsPanel() {
   const { panel } = usePanelContext();

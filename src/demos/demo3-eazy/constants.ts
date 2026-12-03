@@ -1,4 +1,5 @@
 import { SceneElement, Layout } from '../../types';
+import { CyberHudHeader } from './experimental';
 
 export const DEFAULT_ELEMENTS: SceneElement[] = [
   {
@@ -17,7 +18,7 @@ export const DEFAULT_ELEMENTS: SceneElement[] = [
 
 export const SYSTEM_LAYOUTS: Layout[] = [
   {
-    id: 'preset-eazy-v8',
+    id: 'preset-eazy-v9',
     name: 'EaZY Zoning Workspace',
     isSystem: true,
     leftWidth: 0,
@@ -80,6 +81,21 @@ export const SYSTEM_LAYOUTS: Layout[] = [
           isCircle: true,
           headerPlacement: 'center',
           touchMode: true,
+        },
+      },
+      {
+        id: 'cyber-hud-01',
+        title: '⚡ QUANTUM HUD [EX-01]',
+        type: 'cyber-hud-diagnostics',
+        zone: 'floating',
+        variant: 'standard',
+        headerVariant: 'cyber-hud',
+        headerComponent: CyberHudHeader,
+        floatingPos: { x: 480, y: 130, width: 360, height: 340, zIndex: 670 },
+        state: {
+          suppressTitlebar: true,
+          controlHost: 'subheader',
+          controlFilter: ['close', 'fullscreen'],
         },
       },
     ],

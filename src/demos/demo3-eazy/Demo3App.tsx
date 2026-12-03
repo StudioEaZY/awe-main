@@ -7,7 +7,8 @@ import WorkspaceLayout from '../../toolkit/WorkspaceLayout';
 // Import app panels and shared dependencies
 import { DemoAppContext } from '../../DemoAppContext';
 import { registerSharedPanels } from '../shared-registry';
-import PanelCreatorModal, { PanelOption } from '../../toolkit-extended/lab_learn/panel-creator/PanelCreatorModal';
+import PanelCreatorModal, { PanelOption } from '../../toolkit-extended/labs/panel-creator/PanelCreatorModal';
+import { PluginManagerModal } from '../plugins';
 import { CommandDef } from '../../toolkit/CommandRegistry';
 import { DEMO_PAYLOAD_OPTIONS } from '../demoPayloadOptions';
 import { usePanelContextMenu } from '../../toolkit-extended/PanelContextMenu';
@@ -48,7 +49,7 @@ export default function Demo3App() {
   // Workspace layout state engine
   const workspace = useWorkspaceState({
     systemLayouts: SYSTEM_LAYOUTS,
-    defaultActiveLayoutId: 'preset-eazy-v8',
+    defaultActiveLayoutId: 'preset-eazy-v9',
     persistenceAdapter,
     onLog: log,
   });
@@ -58,6 +59,13 @@ export default function Demo3App() {
 
   // Modal visibility states
   const [showPanelCreator, setShowPanelCreator] = useState(false);
+  const [showPluginManager, setShowPluginManager] = useState(false);
+
+  React.useEffect(() => {
+    const handleOpenPluginManager = () => setShowPluginManager(true);
+    window.addEventListener('awe:open-plugin-manager', handleOpenPluginManager);
+    return () => window.removeEventListener('awe:open-plugin-manager', handleOpenPluginManager);
+  }, []);
 
   const handleOpenRegistryManager = useCallback(() => {
     const existing = workspace.panels.find((p) => p.type === 'registry-manager');
@@ -184,6 +192,7 @@ export default function Demo3App() {
         focusedPanelId={workspace.focusedPanelId}
         onStartResizing={workspace.onStartResizing}
         onPanelDragStart={workspace.handlePanelDragStart}
+        onArmDock={workspace.handleArmDock}
         onDropToZone={workspace.handleDropToZone}
         onDockFloatingPanel={workspace.handleDockFloatingPanel}
         onUndockPanel={workspace.handleUndockPanel}
@@ -207,6 +216,13 @@ export default function Demo3App() {
           onClose={() => setShowPanelCreator(false)}
           onCreatePanels={handleCreatePanels}
           payloadOptions={DEMO_PAYLOAD_OPTIONS}
+        />
+      )}
+
+      {showPluginManager && (
+        <PluginManagerModal
+          isOpen={showPluginManager}
+          onClose={() => setShowPluginManager(false)}
         />
       )}
     </DemoAppContext.Provider>

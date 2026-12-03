@@ -12,7 +12,7 @@ import {
 import {
   registerLabLearnCommands,
   DEFAULT_LAB_COMMANDS,
-} from '../../src/toolkit-extended/lab_learn';
+} from '../../src/toolkit-extended/labs';
 import {
   DEMO_COMMANDS,
   DEMO_EDIT_COMMANDS,
@@ -583,13 +583,26 @@ export function runCommandRegistrySuite() {
     if (!ctx || ctx.kind !== 'raster' || ctx.source !== 'workspace-default') {
       throw new Error(`Rule 5 failed: expected recovery to workspace-default raster, got: ${ctx?.kind}`);
     }
+
+    // Entity-agnostic fromActiveTarget verification (dashboards, terminals, meters)
+    store.fromActiveTarget({
+      id: 'terminal-1',
+      kind: 'shell',
+      entityType: 'stream',
+      scopeId: 'session-42',
+    });
+    const termCtx = store.get();
+    if (!termCtx || termCtx.kind !== 'shell' || termCtx.targetId !== 'terminal-1' || termCtx.scopeId !== 'session-42') {
+      throw new Error(`Entity-agnostic target failed: expected shell on terminal-1, got: ${JSON.stringify(termCtx)}`);
+    }
   });
 
-  it('ActionTargetRegistry delegates standard edit commands (Delete / Copy / Select All) to active panel', () => {
+  it('ActionTargetRegistry delegates standard edit commands and open capabilities to active panel', () => {
     const actionRegistry = new ActionTargetRegistry();
 
     let deletedLayers = false;
     let deletedViewport = false;
+    let clearedConsole = false;
 
     // Register Layers target
     actionRegistry.register('layers', {
@@ -607,6 +620,15 @@ export function runCommandRegistrySuite() {
       },
     });
 
+    // Register Console target with open capability model
+    actionRegistry.register('console', {
+      canExecuteAction: (id) => id === 'clear' || id === 'export-logs',
+      executeAction: (id) => {
+        if (id === 'clear') clearedConsole = true;
+        return true;
+      },
+    });
+
     // Query layers target
     const layersTarget = actionRegistry.get('layers');
     if (!layersTarget || !layersTarget.canDelete?.()) {
@@ -621,6 +643,18 @@ export function runCommandRegistrySuite() {
     const vpTarget = actionRegistry.get('viewport');
     if (vpTarget?.canDelete?.() !== false) {
       throw new Error('Viewport canDelete should return false');
+    }
+
+    // Open capability model query and execution
+    if (!actionRegistry.canExecute('console', 'clear')) {
+      throw new Error('Expected canExecute(console, clear) to be true');
+    }
+    if (actionRegistry.canExecute('console', 'delete')) {
+      throw new Error('Expected canExecute(console, delete) to be false');
+    }
+    actionRegistry.execute('console', 'clear');
+    if (!clearedConsole) {
+      throw new Error('Console open capability clear was not executed');
     }
 
     // Unregister cleans up

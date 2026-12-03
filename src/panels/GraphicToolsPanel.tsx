@@ -24,10 +24,10 @@ import {
   Circle,
   Triangle,
   Lasso,
-  GripHorizontal
+  GripHorizontal,
 } from 'lucide-react';
 import { usePanelContext } from '../toolkit/WorkspaceContext';
-import { registerOrientationBodyResponder } from '../toolkit-extended/lab_learn/systems/system1-unified/orientationHandshake';
+import { registerOrientationBodyResponder } from '../toolkit-extended/headers/orientationHandshake';
 
 interface ToolItem {
   id: string;

@@ -116,40 +116,40 @@ export const PanelBody: React.FC<PanelBodyProps> = ({
         <div className="absolute inset-0 pointer-events-none z-[100]">
           {/* Top Edge */}
           <div
-            className="absolute top-0 left-0 right-0 h-8 pointer-events-auto bg-sky-500/0 hover:bg-sky-500/20 border-b border-transparent hover:border-sky-500/50 transition-colors spatial-drop-zone cursor-cell"
+            className="absolute top-0 left-0 right-0 h-8 pointer-events-auto bg-sky-500/10 hover:bg-sky-500/25 border-b border-dashed border-sky-400/40 hover:border-sky-400 transition-colors spatial-drop-zone cursor-cell"
             data-zone-id={panel.id}
             data-zone-pos="top"
             title={`Dock above ${panel.title}`}
           />
           {/* Bottom Edge */}
           <div
-            className="absolute bottom-0 left-0 right-0 h-8 pointer-events-auto bg-sky-500/0 hover:bg-sky-500/20 border-t border-transparent hover:border-sky-500/50 transition-colors spatial-drop-zone cursor-cell"
+            className="absolute bottom-0 left-0 right-0 h-8 pointer-events-auto bg-sky-500/10 hover:bg-sky-500/25 border-t border-dashed border-sky-400/40 hover:border-sky-400 transition-colors spatial-drop-zone cursor-cell"
             data-zone-id={panel.id}
             data-zone-pos="bottom"
             title={`Dock below ${panel.title}`}
           />
           {/* Left Edge */}
           <div
-            className="absolute top-0 bottom-0 left-0 w-8 pointer-events-auto bg-sky-500/0 hover:bg-sky-500/20 border-r border-transparent hover:border-sky-500/50 transition-colors spatial-drop-zone cursor-cell"
+            className="absolute top-0 bottom-0 left-0 w-8 pointer-events-auto bg-sky-500/10 hover:bg-sky-500/25 border-r border-dashed border-sky-400/40 hover:border-sky-400 transition-colors spatial-drop-zone cursor-cell"
             data-zone-id={panel.id}
             data-zone-pos="left"
             title={`Dock left of ${panel.title}`}
           />
           {/* Right Edge */}
           <div
-            className="absolute top-0 bottom-0 right-0 w-8 pointer-events-auto bg-sky-500/0 hover:bg-sky-500/20 border-l border-transparent hover:border-sky-500/50 transition-colors spatial-drop-zone cursor-cell"
+            className="absolute top-0 bottom-0 right-0 w-8 pointer-events-auto bg-sky-500/10 hover:bg-sky-500/25 border-l border-dashed border-sky-400/40 hover:border-sky-400 transition-colors spatial-drop-zone cursor-cell"
             data-zone-id={panel.id}
             data-zone-pos="right"
             title={`Dock right of ${panel.title}`}
           />
           {/* Center / Stack Tab */}
           <div
-            className="absolute inset-8 pointer-events-auto bg-sky-500/0 hover:bg-sky-500/15 border border-dashed border-transparent hover:border-sky-400/60 transition-colors spatial-drop-zone cursor-copy flex items-center justify-center"
+            className="absolute inset-8 pointer-events-auto bg-sky-500/5 hover:bg-sky-500/20 border border-dashed border-sky-400/30 hover:border-sky-400/60 transition-colors spatial-drop-zone cursor-copy flex items-center justify-center"
             data-zone-id={panel.id}
             data-zone-pos="center"
             title={`Stack/Tab with ${panel.title}`}
           >
-            <span className="opacity-0 hover:opacity-100 text-[10px] uppercase font-bold tracking-widest text-sky-400 bg-neutral-900/80 px-2 py-1 rounded pointer-events-none">
+            <span className="opacity-75 hover:opacity-100 text-[10px] uppercase font-bold tracking-widest text-sky-400 bg-neutral-900/90 px-2.5 py-1 rounded shadow-sm pointer-events-none">
               Stack / Tab
             </span>
           </div>

@@ -29,17 +29,29 @@ export interface WorkspaceContextValue {
     onUpdateFloatingPos: (id: string, updates: { x: number; y: number; width?: number; height?: number }) => void;
     onClosePanel: (id: string) => void;
     onCancelDock?: (reason?: string) => void;
+    onArmDock?: (panel: Panel | null) => void;
     onUpdatePanel?: (id: string, updates: Partial<Panel>) => void;
     onPanelContextMenu?: (e: React.MouseEvent, panel: Panel) => void;
   };
 }
 
+export type WorkspaceActions = WorkspaceContextValue['actions'];
+
 export const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
+export const WorkspaceActionsContext = createContext<WorkspaceActions | null>(null);
 
 export function useWorkspace() {
   const ctx = useContext(WorkspaceContext);
   if (!ctx) throw new Error("Missing WorkspaceContext.Provider wrapper");
   return ctx;
+}
+
+export function useWorkspaceActions(): WorkspaceActions {
+  const actions = useContext(WorkspaceActionsContext);
+  if (actions) return actions;
+  const ctx = useContext(WorkspaceContext);
+  if (ctx?.actions) return ctx.actions;
+  throw new Error("Missing WorkspaceContext.Provider or WorkspaceActionsContext.Provider wrapper");
 }
 
 export interface PanelContextValue {

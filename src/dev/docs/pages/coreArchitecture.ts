@@ -22,7 +22,7 @@ Every docking model—from IDEs to creative suites—maps back to one structural
 
 Panels assume one of four explicit architectural roles:
 
-1. **App Shell (\`app-frame\`)**: Root desktop container. Hosts native window dragging (\`data-tauri-drag-region\`). Cannot be undocked or closed.
+1. **App Shell (\`app-frame\`)**: Root desktop container. Hosts native window dragging via \`HostWindowBridge\` (Tauri \`data-tauri-drag-region\`, CEF + winit IPC \`startWindowDrag\`, or CSS \`-webkit-app-region\`). Cannot be undocked or closed.
 2. **Standard Panel (\`standard\`)**: Secondary or tool pane. Supports dynamic flexbox orientation (\`col\` or \`row\`). Placed into grid zones (\`left\`, \`right\`, \`bottom\`) or floats freely.
 3. **Group Window Panel (\`window\`)**: Logical container managing multiple grouped child panels as one movable unit. Strictly locked to vertical column flexbox layout pointing up (\`orientation: 'col'\`), preserving its alternative aesthetic handle.
 4. **Core Panel (\`core\`)**: Main stage/viewport pane. Fills available viewport space and exposes **inward docking target zones**. Strictly locked to vertical column flexbox layout pointing up (\`orientation: 'col'\`).
@@ -139,17 +139,17 @@ globalPanelRegistry.register('color-wheels', ColorWheelsComponent, 'standard', {
 
 ---
 
-## 2. Extensions & Add-ons Architecture (\`PluginManager\`)
-Located at \`/src/toolkit-extended/lab_learn/plugins/PluginManager.ts\`.
+## 2. Extensions & Add-ons Architecture (\`PluginManager\` Reference Pattern)
+Demonstrated in \`/src/demos/plugins/PluginManager.ts\`.
 
-Allows developers and third parties to package panels and commands into modular bundles (\`AwePluginManifest\`):
+AWE focuses strictly on UI/UX workspace layout, windowing, and chrome. Core's \`PanelRegistry\` accepts any arbitrary \`source: string\` origin. For applications that require modular extensions, the demo layer provides a reference implementation (\`PluginManager\`):
 - Bridges directly into Baremetal Core without security risks, memory leaks, or performance overhead.
 - When enabled, \`PluginManager\` registers panels into \`globalPanelRegistry\` with \`source: manifest.id\` and registers commands into \`globalCommandRegistry\`.
 - When disabled, panels and commands are immediately unregistered, leaving no lingering event listeners or memory references.
-- Visual inspection modal accessible via **\`Shift + F10\`** or the **Extensions** toolbar button.
+- Visual inspection modal accessible via **\`Shift + F10\`** in Demo 3.
 
 \`\`\`tsx
-import { globalPluginManager } from './toolkit-extended';
+import { globalPluginManager } from '../demos/plugins';
 
 // Register modular plugin bundle
 globalPluginManager.register({
@@ -213,7 +213,18 @@ Maintains default factory templates alongside custom user layout configurations 
 
 ---
 
-## 5. Engine Invariant Test Architecture (\`/scripts/invariants/\`)
+## 5. Workspace Actions Decoupling & High-Frequency Render Isolation
+Located at \`/src/toolkit/WorkspaceContext.tsx\` and consumed via \`useWorkspaceActions()\`.
+
+Adheres to Rule 8 (*"Write React Like Zig — visible costs, zero hidden allocations, no magic"*):
+- **Split Context Hierarchy**: Decouples mutating layout coordinate state (\`panels\`, \`columns\`, \`draggedPanelId\`) from static layout mutation callbacks (\`onClose\`, \`onDock\`, \`onPopout\`, \`onToggleFullScreen\`, \`onSelectTab\`).
+- **Targeted Renders**: Structural containers (\`EaZYZoning\`, \`PanelNestedContainer\`) and hotspot menus (\`HotspotContextMenu\`) subscribe strictly to \`useWorkspaceActions()\`, avoiding re-render passes when adjacent panels move, resize, or update bounds.
+- **Pointer Event Consolidation**: Eliminates duplicate \`mousemove\`/\`mouseup\` listeners, standardizing on Pointer Events (\`pointermove\`, \`pointerup\`, \`pointercancel\`) across \`useWorkspaceState\` and \`usePopoutState\`.
+- **Gated Cross-Window I/O**: Multi-window spatial IPC (\`popoutChannel.ts\`) streams continuous drag events over \`BroadcastChannel\` in-memory, gating synchronous disk I/O (\`localStorage.setItem\`) strictly to disconnected fallbacks.
+
+---
+
+## 6. Engine Invariant Test Architecture (\`/scripts/invariants/\`)
 Located at \`/scripts/invariants/\` and executed via \`npm run test:invariants\`.
 
 Enforces structural invariants, role permissions, spatial math, and boundary rules across all architectural tiers using Separation of Concerns:
@@ -634,14 +645,20 @@ All draggable handles, resize edges, and tab strips include \`touch-none\` (\`to
 
 ---
 
-## Toolkit Extended: Touch Mode & 400ms Dock Hold Gating (\`/src/toolkit-extended/touch-mode/\`)
+## Toolkit Extended: Touch Mode & Armed Docking Architecture (\`/src/toolkit-extended/touch-mode/\`)
 
-1. **Move vs. Dock Disambiguation**: Dragging anywhere on the top bar or header moves the floating window. It does not trigger docking drop zones.
-2. **400ms Press-and-Hold Gate**: Handles require a stationary 400ms hold before docking drop targets appear. Moving before 400ms cancels the timer and permanently locks into a standard floating move.
-3. **Multi-Sensory Feedback & Recipes**: Radial SVG fill ring, \`VIBRATION_PATTERNS\` in \`/examples/feedbackExamples.ts\`, audio pip fallback for non-vibration hardware, and pluggable \`onFeedback\` handler.
-4. **Dock-Drag Decoupling**: Spatial drop zones take priority when 400ms hold elapses, preventing the floating window container from concurrently moving underneath drop zones.
-5. **Deterministic Close Targets**: 32–36px touch envelope with swipe-cancellation.
-6. **Dev Suite Visualizer**: Desktop simulated touch cursor with 8px slop circle and live countdown HUD.
+1. **Move vs. Dock Disambiguation (Universal Header Routing)**: In Touch Mode, dragging anywhere on the header toolbar (including dragging directly on the grip handle across all header variants: Unified, Decoupled, TabFirst, Standard, CyberHud) defaults cleanly to window move dragging (\`onMoveDragStart\`). Accidental drags never initiate premature docking.
+2. **Armed Docking Mode (WCAG 2.5.7 Compliant)**:
+   - **Step I (Tap to Arm)**: Tapping the grip handle (tap, not drag) arms the panel for docking (\`onArmDock\`), emitting haptic feedback and illuminating all dockable drop targets across the workspace.
+   - **Step II (Single-Tap Commit or Cancel)**: Tapping any illuminated drop zone instantly commits the dock. Tapping the grip again, tapping the panel body, or tapping the backdrop cleanly cancels and disarms without mutating layout.
+   - **Step III (Tactile Drag-to-Dock Continuation)**: Dragging the header or grip while armed continues directly into spatial dock-drag.
+3. **Zero-Deadzone Gesture Handoff (\`startImmediate\`)**: Exceeding the touch slop threshold during a grip gesture hands off to docking drag with \`startImmediate = true\`, bypassing the secondary 8px window gate for zero-latency movement tracking.
+4. **Self-Drop Release Guard (\`armTimestampRef\`)**: Window self-drop cancellation ignores pointer release events within 150ms of arming, ensuring the tap used to arm the panel does not cancel itself.
+5. **Inward Drop Target Illumination (\`showInwardZones\`)**: Inward zones on Core panels render visible boundaries and stack labels during armed mode without requiring cursor hover, allowing immediate tap-to-dock target selection on touchscreens.
+6. **Deterministic Close Targets**: 32–36px touch envelope with swipe-cancellation.
+7. **Visual Contact Ring & Armed Indicator**: Armed floating windows display a pulsing sky-blue ring (\`ring-2 ring-sky-400 animate-pulse\`) and illuminated grip handle.
+8. **Dock-Drag Decoupling**: Spatial drop zones take priority when armed or dragging, preventing the floating window container from translating underneath drop zones.
+9. **Dev Suite Visualizer**: Desktop simulated touch cursor with 38px footprint and 8px touch slop circle.
     `
   },
   {
@@ -716,7 +733,13 @@ export function App() {
     },
   });
 
-  return <WorkspaceLayout {...workspace} onCancelDock={workspace.handleCancelDock} />;
+  return (
+    <WorkspaceLayout
+      {...workspace}
+      onCancelDock={workspace.handleCancelDock}
+      onArmDock={workspace.handleArmDock}
+    />
+  );
 }
 \`\`\`
 
@@ -1048,36 +1071,36 @@ When a user focuses the \`Layers\` panel and presses \`B\`:
 
 ---
 
-## 4. The 6-Rule Active Context Model (\`ActiveContextStore\`)
+## 4. The 6-Rule Active Scope Model (\\\`ActiveScopeStore\\\` / \\\`ActiveContextStore\\\`)
 
-Managed via \`globalActiveContextStore\` in Toolkit Extended:
+Managed via \\\`globalActiveScopeStore\\\` (aliased as \\\`globalActiveContextStore\\\`) in Toolkit Extended:
 1. **User Origin Only**: Only user-initiated selections write context. Programmatic updates and undo/redo do not.
 2. **Single Kind Invariant**: Empty, mixed-kind, or kindless selections are no-ops. Deselecting never clears context.
-3. **Dev Diagnostics**: State writes are logged in development mode (\`[ctx] raster → vector (selection)\`).
-4. **Viewport Reference Derivation**: Prefers storing a reference to an open viewport (\`viewportId\`) and deriving kind dynamically.
-5. **Lazy Recovery**: If a viewport closes, \`get()\` lazily recovers to another open viewport, then workspace default, then \`undefined\`.
+3. **Dev Diagnostics**: State writes are logged in development mode (\\\`[ctx] raster → vector (selection)\\\`).
+4. **Active Target Derivation**: Prefers storing a reference to an active target (\\\`targetId\\\` / \\\`viewportId\\\`) and deriving kind dynamically.
+5. **Lazy Recovery**: If an active target closes, \\\`get()\\\` lazily recovers to another open target, then workspace default, then \\\`undefined\\\`.
 6. **Last Write Wins**: The most recent valid write sets the state.
 
 ---
 
-## 5. Action Delegation Provider Pattern (\`ActionTargetRegistry\`)
+## 5. Open Action Delegation Provider Pattern (\\\`ActionTargetRegistry\\\`)
 
-Global edit commands (\`Delete\`, \`Copy\`, \`Cut\`, \`Paste\`, \`Select All\`, \`Duplicate\`) remain global and dumb. Panels implement and register an \`IActionTarget\`:
+Global edit commands (\\\`Delete\\\`, \\\`Copy\\\`, \\\`Cut\\\`, \\\`Paste\\\`, \\\`Select All\\\`, \\\`Duplicate\\\`, or custom actions) remain global and dumb. Panels implement and register an \\\`IActionTarget\\\` supporting both standard semantic methods and the open capability model (\\\`executeAction\\\` / \\\`canExecuteAction\\\`):
 
-\`\`\`typescript
+\\\`\\\`\\\`typescript
 import { useActionTarget } from '@awe/toolkit-extended';
 
-export function LayersPanel({ selectedId, onDelete }) {
-  useActionTarget('layers', {
-    canDelete: () => Boolean(selectedId),
-    delete: () => { if (selectedId) onDelete(selectedId); },
+export function ConsolePanel({ onClear }) {
+  useActionTarget('console', {
+    canExecuteAction: (id) => id === 'clear',
+    executeAction: (id) => { if (id === 'clear') onClear(); return true; },
   });
 
-  return <div data-panel-id="layers">...</div>;
+  return <div data-panel-id="console">...</div>;
 }
-\`\`\`
+\\\`\\\`\\\`
 
-The global \`awe.edit.delete\` command delegates directly to \`globalActionTargetRegistry.get(ctx.focusedPanelId)\`.
+The global \\\`awe.edit.delete\\\` command delegates directly to \\\`globalActionTargetRegistry.get(ctx.focusedPanelId)\\\`. Custom commands can execute arbitrary capabilities via \\\`globalActionTargetRegistry.execute(panelId, actionId, payload)\\\`.
 
 ---
 

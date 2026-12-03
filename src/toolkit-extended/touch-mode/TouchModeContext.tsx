@@ -4,7 +4,7 @@ import {
   dispatchHapticFeedback,
   emitTouchFeedbackEvent,
   VIBRATION_PATTERNS,
-} from './examples/feedbackExamples';
+} from './touchFeedback';
 
 export interface TouchHoldRingState {
   x: number;
@@ -84,7 +84,11 @@ export const TouchModeProvider: React.FC<TouchModeProviderProps> = ({
   const [isSimulatedTouch, setIsSimulatedTouch] = useState<boolean>(() => {
     if (typeof window === 'undefined') return defaultSimulatedTouch;
     const stored = localStorage.getItem('awe_simulated_touch');
-    return stored !== null ? stored === 'true' : defaultSimulatedTouch;
+    if (stored !== null) return stored === 'true';
+    const touchStored = localStorage.getItem('awe_touch_mode');
+    const touchActive = touchStored !== null ? touchStored === 'true' : defaultTouchMode;
+    if (touchActive && !detectTouchCapability()) return true;
+    return defaultSimulatedTouch;
   });
 
   const [holdDurationMs, setHoldDurationMs] = useState<number>(defaultHoldDurationMs);
@@ -95,6 +99,11 @@ export const TouchModeProvider: React.FC<TouchModeProviderProps> = ({
     setIsTouchMode((prev) => {
       const next = typeof forceState === 'boolean' ? forceState : !prev;
       localStorage.setItem('awe_touch_mode', String(next));
+      // Auto-synchronize simulated touch overlay on desktop displays without hardware touch
+      if (!detectTouchCapability()) {
+        setIsSimulatedTouch(next);
+        localStorage.setItem('awe_simulated_touch', String(next));
+      }
       return next;
     });
   }, []);
@@ -164,16 +173,26 @@ export const TouchModeProvider: React.FC<TouchModeProviderProps> = ({
     [onFeedback]
   );
 
-  // Sync state to body attribute for global touch styling hooks
+  // Sync state to body/html attribute for global touch styling and detection hooks
   useEffect(() => {
     if (typeof document !== 'undefined') {
-      if (isTouchMode) {
+      const isAnyTouch = isTouchMode || isSimulatedTouch;
+      if (isAnyTouch) {
         document.documentElement.setAttribute('data-awe-touch-mode', 'true');
       } else {
         document.documentElement.removeAttribute('data-awe-touch-mode');
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('awe:touch-mode-disabled'));
+        }
+      }
+
+      if (isSimulatedTouch) {
+        document.documentElement.setAttribute('data-awe-simulated-touch', 'true');
+      } else {
+        document.documentElement.removeAttribute('data-awe-simulated-touch');
       }
     }
-  }, [isTouchMode]);
+  }, [isTouchMode, isSimulatedTouch]);
 
   const value = useMemo<TouchModeContextValue>(
     () => ({

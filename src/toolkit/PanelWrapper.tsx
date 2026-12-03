@@ -29,7 +29,31 @@ export interface PanelWrapperProps {
   isFloatingOffset?: boolean;
 }
 
-export default function PanelWrapper({
+/**
+ * Custom equality check for React.memo: skip re-render when the panel reference
+ * and key callback references are unchanged. This is the primary memoization
+ * barrier that prevents async state mutations (e.g. websocket updates to sibling
+ * panels) from triggering re-renders on panels not involved in the mutation.
+ */
+function panelWrapperPropsAreEqual(
+  prev: PanelWrapperProps,
+  next: PanelWrapperProps
+): boolean {
+  return (
+    prev.panel === next.panel &&
+    prev.Component === next.Component &&
+    prev.onUndock === next.onUndock &&
+    prev.onClose === next.onClose &&
+    prev.onDragStart === next.onDragStart &&
+    prev.onPopout === next.onPopout &&
+    prev.onToggleFullScreen === next.onToggleFullScreen &&
+    prev.onToggleCollapse === next.onToggleCollapse &&
+    prev.isFloatingOffset === next.isFloatingOffset &&
+    prev.children === next.children
+  );
+}
+
+function PanelWrapperInner({
   panel,
   children,
   Component: componentProp,
@@ -291,8 +315,10 @@ export default function PanelWrapper({
           overflow: "hidden",
         }}
         onPointerDownCapture={(e) => {
+          const target = e.target as HTMLElement;
+          if (target.closest('[data-dock-handle="true"]')) return;
           focusPanel(panel.id);
-          if ((e.target as HTMLElement).closest('[data-move-handle="true"]')) {
+          if (target.closest('[data-move-handle="true"]')) {
             handlePointerDown(e);
           }
         }}
@@ -345,6 +371,8 @@ export default function PanelWrapper({
               headerLayout={headerLayout}
               minimalControls={zoningMode === 'eazy' || panel.state?.minimalControls}
               onContextMenu={(e) => actions.onPanelContextMenu?.(e, panel)}
+              onArmDock={actions.onArmDock}
+              isArmed={Boolean(draggedPanel && draggedPanel.id === panel.id)}
             />
           </div>
 
@@ -369,3 +397,6 @@ export default function PanelWrapper({
     </PanelContext.Provider>
   );
 }
+
+const PanelWrapper = React.memo(PanelWrapperInner, panelWrapperPropsAreEqual);
+export default PanelWrapper;

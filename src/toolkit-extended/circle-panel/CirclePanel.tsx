@@ -6,6 +6,7 @@ import { CircleRadialBody } from './CircleRadialBody';
 import { LinearToolbarBody } from './LinearToolbarBody';
 import { clampDiameter } from './circleMath';
 import { useLiveContainerSize } from './useLiveContainerSize';
+import { getHostDragRegionAttributes } from '../../toolkit/platform';
 
 /**
  * CirclePanel (Toolkit Extended)
@@ -119,7 +120,7 @@ export const CirclePanel: React.FC<CirclePanelProps> = ({
         {/* Main circular body backdrop (serves as drag handle in frameless mode) */}
         <div
           data-move-handle={headerPlacement === 'frameless' ? "true" : undefined}
-          data-tauri-drag-region={headerPlacement === 'frameless' ? "true" : undefined}
+          {...getHostDragRegionAttributes(headerPlacement === 'frameless')}
           onPointerDown={headerPlacement === 'frameless' ? (e) => {
             const target = e.target as HTMLElement;
             if (!target.closest('button')) {

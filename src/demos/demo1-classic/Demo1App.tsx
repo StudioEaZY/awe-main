@@ -2,8 +2,8 @@ import React, { useState, useRef, useCallback } from 'react';
 import { useWorkspaceState } from '../../toolkit/useWorkspaceState';
 import WorkspaceLayout from '../../toolkit/WorkspaceLayout';
 import { DemoAppContext } from '../../DemoAppContext';
-import LayoutBar from '../../toolkit-extended/LayoutBar';
-import PanelCreatorModal, { PanelOption } from '../../toolkit-extended/lab_learn/panel-creator/PanelCreatorModal';
+import { LayoutBar } from '../../toolkit-extended/labs/legacy';
+import PanelCreatorModal, { PanelOption } from '../../toolkit-extended/labs/panel-creator/PanelCreatorModal';
 import { DEMO_PAYLOAD_OPTIONS } from '../demoPayloadOptions';
 import { usePanelContextMenu } from '../../toolkit-extended/PanelContextMenu';
 import { ClassicIdeZoning } from '../../toolkit-extended/zoning';
@@ -152,6 +152,8 @@ export default function Demo1App() {
         focusedPanelId={workspace.focusedPanelId}
         onStartResizing={workspace.onStartResizing}
         onPanelDragStart={workspace.handlePanelDragStart}
+        onArmDock={workspace.handleArmDock}
+        onCancelDock={workspace.handleCancelDock}
         onDropToZone={workspace.handleDropToZone}
         onDockFloatingPanel={workspace.handleDockFloatingPanel}
         onUndockPanel={workspace.handleUndockPanel}

@@ -6,7 +6,7 @@ import {
   Check,
   Sparkles
 } from 'lucide-react';
-import { globalSystemRegistry, PanelSystemMode, SYSTEM_DEFINITIONS } from '../../toolkit-extended/lab_learn/systems';
+import { globalSystemRegistry, PanelSystemMode, SYSTEM_DEFINITIONS } from '../../toolkit-extended/labs/system-switcher';
 import { globalZoningRegistry } from '../../toolkit-extended/zoning';
 import { useAweAnimations, AnimationSpeed, AnimationEasing } from '../../toolkit-extended/animations';
 import { 

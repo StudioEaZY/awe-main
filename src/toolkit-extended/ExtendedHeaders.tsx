@@ -1,12 +1,12 @@
 import React, { useRef, useState, useEffect } from "react";
-import { HeaderProps } from "../toolkit/PanelHeaders";
+import { HeaderProps, togglePanelArm, handleGripPointerDown, getGripTooltip, triggerGripDockDrag } from "../toolkit/PanelHeaders";
 import { HotspotContextMenu } from "./HotspotContextMenu";
 import { PanelHandle } from "../toolkit/PanelHandle";
 import { PanelHeader } from "../toolkit/PanelHeader";
 import { PanelControls } from "../toolkit/PanelControls";
 import { TabManager } from "../toolkit/TabManager";
+import { getHostDragRegionAttributes } from "../toolkit/platform";
 import { Maximize2, Minimize2, ExternalLink, Maximize, AppWindow, Anchor, X } from "lucide-react";
-import { useTouchHoldGesture, TouchSafeCloseButton } from "./touch-mode";
 
 /**
  * ExtendedRichHeader (Toolkit Extended)
@@ -46,12 +46,6 @@ export function ExtendedRichHeader(props: HeaderProps) {
     }
   };
 
-  const { handlePointerDown: handleDockPointerDown } = useTouchHoldGesture({
-    panel,
-    onDockDragStart: handleDockStartWithPeel,
-    onMoveDragStart,
-  });
-
   return (
     <div
       className={`flex flex-col w-full h-full flex-1 bg-neutral-50 dark:bg-[#181818] ${
@@ -71,9 +65,13 @@ export function ExtendedRichHeader(props: HeaderProps) {
           <HotspotContextMenu headerProps={props}>
             <PanelHandle
               panel={panel}
-              onDockDragStart={handleDockPointerDown}
+              onDockDragStart={(e) => {
+                if (onDockDragStart) {
+                  handleGripPointerDown(e, panel, handleDockStartWithPeel, onMoveDragStart, props.onArmDock, props.isArmed);
+                }
+              }}
               orientation="vertical"
-              title="Docking hotspot (Touch: Hold 400ms to dock, drag for move)"
+              title={getGripTooltip(props.isArmed)}
             />
           </HotspotContextMenu>
 
@@ -86,6 +84,8 @@ export function ExtendedRichHeader(props: HeaderProps) {
         <PanelControls
           panel={panel}
           host="subheader"
+          shouldRender={true}
+          controlFilter={panel.state?.controlFilter}
           isFloating={isFloating}
           onClose={onClose}
           onToggleCollapse={toggleCollapse}
@@ -129,6 +129,8 @@ export function ExtendedUnifiedHeader(props: HeaderProps) {
     headerLayout,
     onContextMenu,
     minimalControls = true,
+    onArmDock,
+    isArmed = false,
   } = props;
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -157,31 +159,20 @@ export function ExtendedUnifiedHeader(props: HeaderProps) {
     ? tabPosition === "right" ? "border-l" : "border-r"
     : tabPosition === "bottom" ? "border-t" : "border-b";
 
-  // Touch gesture binding: grip handle activates dock drag (with active tab peel) and NEVER triggers window move
-  const { handlePointerDown: handleDockPointerDown } = useTouchHoldGesture({
-    panel,
-    onDockDragStart: (e) => {
-      if (onDockDragStart) {
-        const tabs = TabManager.getTabs(panel);
-        if (tabs.length > 1) {
-          const activeTabId = TabManager.getActiveTabId(panel);
-          const activeTab = tabs.find((t) => t.id === activeTabId) || tabs[0];
-          const peeled = TabManager.createPeeledTabPanel(panel, activeTab);
-          onDockDragStart(e, peeled);
-        } else {
-          onDockDragStart(e, panel);
-        }
-      }
-    },
-    onMoveDragStart: undefined,
-    allowMoveFallback: false,
-  });
-
   const handleGripContextMenu = (e: React.MouseEvent) => {
     if (onContextMenu) {
       e.preventDefault();
       e.stopPropagation();
       onContextMenu(e);
+    }
+  };
+
+  const handleGripClick = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (props.onArmDock) {
+      togglePanelArm(panel, props.onArmDock, props.isArmed);
+    } else {
+      handleGripContextMenu(e);
     }
   };
 
@@ -225,7 +216,7 @@ export function ExtendedUnifiedHeader(props: HeaderProps) {
 
       {/* Unified Toolbar Row: dragging the row moves the window; grip docks */}
       <div
-        data-tauri-drag-region
+        {...getHostDragRegionAttributes(true)}
         data-move-handle="true"
         className={`flex ${
           isSide
@@ -234,27 +225,49 @@ export function ExtendedUnifiedHeader(props: HeaderProps) {
         } bg-neutral-100 dark:bg-[#181818] border-neutral-200 dark:border-neutral-800 select-none touch-none`}
         onPointerDown={(e) => {
           const target = e.target as HTMLElement;
-          if (target.closest('[data-dock-handle="true"]') || target.closest(".window-control-btn")) return;
-          onMoveDragStart?.(e);
+          if (target.closest(".window-control-btn")) return;
+          if (target.closest('[data-dock-handle="true"]')) return;
+
+          if (isArmed) {
+            triggerGripDockDrag(e, panel, onDockDragStart);
+            return;
+          }
+          if (isFloating) onMoveDragStart?.(e);
         }}
         onDoubleClick={onDoubleClick}
         onContextMenu={onContextMenu}
       >
         {/* Grip Handle Slot */}
         <div
-          onClick={handleGripContextMenu}
           onContextMenu={handleGripContextMenu}
-          className="cursor-pointer hover:text-sky-400 transition-colors flex items-center justify-center shrink-0"
-          title="Drag to dock / Click for Window Menu"
+          className={`cursor-pointer transition-colors flex items-center justify-center shrink-0 ${
+            isArmed ? "text-sky-400 bg-sky-500/20 ring-1 ring-sky-400 rounded animate-pulse" : "hover:text-sky-400"
+          }`}
+          title={getGripTooltip(isArmed)}
         >
           <PanelHandle
             panel={panel}
-            onDockDragStart={handleDockPointerDown}
+            onDockDragStart={(e) => {
+              if (onDockDragStart) {
+                const dockWithPeel = (ev: any) => {
+                  const tabs = TabManager.getTabs(panel);
+                  if (tabs.length > 1) {
+                    const activeTabId = TabManager.getActiveTabId(panel);
+                    const activeTab = tabs.find((t) => t.id === activeTabId) || tabs[0];
+                    const peeled = TabManager.createPeeledTabPanel(panel, activeTab);
+                    onDockDragStart(ev, peeled);
+                  } else {
+                    onDockDragStart(ev, panel);
+                  }
+                };
+                handleGripPointerDown(e, panel, dockWithPeel, onMoveDragStart, onArmDock, isArmed);
+              }
+            }}
             onContextMenu={handleGripContextMenu}
             orientation={isSide ? "vertical" : "horizontal"}
             isEazy={minimalControls}
-            className={isSide ? "!w-5 !py-0.5" : "!px-0.5 !py-0.5"}
-            title="Drag to dock (Hold in touch mode). Right-click for options."
+            className={`${isSide ? "!w-5 !py-0.5" : "!px-0.5 !py-0.5"} ${isArmed ? "!text-sky-400" : ""}`}
+            title={getGripTooltip(isArmed)}
           />
         </div>
 
@@ -274,6 +287,8 @@ export function ExtendedUnifiedHeader(props: HeaderProps) {
         <PanelControls
           panel={panel}
           host="subheader"
+          shouldRender={true}
+          controlFilter={panel.state?.controlFilter || (minimalControls ? ['close'] : undefined)}
           isFloating={isFloating}
           onClose={onClose}
           buttonSize={10}
@@ -296,6 +311,8 @@ export function ExtendedCustomHeader(props: HeaderProps) {
     onClose,
     onContextMenu,
     minimalControls = true,
+    onArmDock,
+    isArmed = false,
   } = props;
 
   const handleContextMenu = (e: React.MouseEvent) => {
@@ -308,12 +325,18 @@ export function ExtendedCustomHeader(props: HeaderProps) {
 
   return (
     <div
-      data-tauri-drag-region
+      {...getHostDragRegionAttributes(true)}
       data-move-handle="true"
       className="flex flex-row w-full h-7 items-center justify-between bg-neutral-100 dark:bg-[#181818] border-b border-neutral-200 dark:border-neutral-800 px-1.5 select-none touch-none shrink-0"
       onPointerDown={(e) => {
         const target = e.target as HTMLElement;
-        if (target.closest('[data-dock-handle="true"]') || target.closest(".window-control-btn")) return;
+        if (target.closest(".window-control-btn")) return;
+        if (target.closest('[data-dock-handle="true"]')) return;
+
+        if (isArmed) {
+          onDockDragStart?.(e, panel);
+          return;
+        }
         onMoveDragStart?.(e);
       }}
       onDoubleClick={onDoubleClick}
@@ -322,10 +345,15 @@ export function ExtendedCustomHeader(props: HeaderProps) {
       <div className="flex items-center gap-1.5 min-w-0 flex-1">
         <PanelHandle
           panel={panel}
-          onDockDragStart={onDockDragStart}
+          onDockDragStart={(e) => {
+            if (onDockDragStart) {
+              handleGripPointerDown(e, panel, onDockDragStart, onMoveDragStart, onArmDock, isArmed);
+            }
+          }}
           onContextMenu={handleContextMenu}
           isEazy={minimalControls}
-          title="Drag to dock. Right-click for options."
+          className={isArmed ? "!text-sky-400 bg-sky-500/20 ring-1 ring-sky-400 rounded animate-pulse" : ""}
+          title={getGripTooltip(isArmed)}
         />
         <span
           className="text-[11px] font-medium tracking-tight text-neutral-600 dark:text-neutral-300 truncate pointer-events-none"
@@ -338,6 +366,8 @@ export function ExtendedCustomHeader(props: HeaderProps) {
       <PanelControls
         panel={panel}
         host="subheader"
+        shouldRender={true}
+        controlFilter={panel.state?.controlFilter || (minimalControls ? ['close'] : undefined)}
         isFloating={props.isFloating}
         onClose={onClose}
         buttonSize={11}

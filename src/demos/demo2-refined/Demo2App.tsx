@@ -8,10 +8,10 @@ import { globalPanelRegistry } from '../../toolkit/PanelRegistry';
 import { usePanelContext, useWorkspace } from '../../toolkit/WorkspaceContext';
 
 // Import app panels
-import LayoutBar from '../../toolkit-extended/LayoutBar';
+import { LayoutBar } from '../../toolkit-extended/labs/legacy';
 import { DemoAppContext, useDemoApp } from '../../DemoAppContext';
 import { registerSharedPanels } from '../shared-registry';
-import PanelCreatorModal, { PanelOption } from '../../toolkit-extended/lab_learn/panel-creator/PanelCreatorModal';
+import PanelCreatorModal, { PanelOption } from '../../toolkit-extended/labs/panel-creator/PanelCreatorModal';
 import { CommandDef, globalCommandRegistry } from '../../toolkit/CommandRegistry';
 import { registerDefaultCommands } from '../../toolkit-extended/defaultCommands';
 import { DEMO_PAYLOAD_OPTIONS } from '../demoPayloadOptions';
@@ -316,6 +316,8 @@ export default function Demo2App() {
         
         onStartResizing={workspace.onStartResizing}
         onPanelDragStart={workspace.handlePanelDragStart}
+        onArmDock={workspace.handleArmDock}
+        onCancelDock={workspace.handleCancelDock}
         onDropToZone={workspace.handleDropToZone}
         onDockFloatingPanel={workspace.handleDockFloatingPanel}
         onUndockPanel={workspace.handleUndockPanel}

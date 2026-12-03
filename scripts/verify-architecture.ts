@@ -216,28 +216,35 @@ for (const file of allEngineFiles) {
 }
 
 // -------------------------------------------------------------
-// CHECK 5: Production Isolation from Lab/Learn
-// Rule: Production runtime in Core and Extended must NEVER import from lab_learn/.
-// Lab & learning tools are isolated to /src/toolkit-extended/lab_learn/ and dev/demo callers.
+// CHECK 5: Production Isolation from Labs
+// Rule: Production runtime in Core and Extended must NEVER import from labs/.
+// Lab & learning tools are isolated to /src/toolkit-extended/labs/ and dev/demo callers.
 // -------------------------------------------------------------
-console.log(`${CYAN}==> Checking Production Isolation from /src/toolkit-extended/lab_learn/...${RESET}`);
-const LAB_LEARN_DIR = path.resolve(EXTENDED_DIR, 'lab_learn');
+console.log(`${CYAN}==> Checking Production Isolation from /src/toolkit-extended/labs/...${RESET}`);
+const LABS_DIR = path.resolve(EXTENDED_DIR, 'labs');
 
 for (const file of allEngineFiles) {
-  // Allow files inside lab_learn itself to import within lab_learn, and allow index.ts to export labLearn namespace
-  if (file.startsWith(LAB_LEARN_DIR) || file === extendedBarrel) continue;
+  // Allow files inside labs itself to import within labs, and allow index.ts to export labs namespace
+  if (file.startsWith(LABS_DIR) || file === extendedBarrel) continue;
 
   const content = fs.readFileSync(file, 'utf-8');
   const lines = content.split('\n');
   lines.forEach((lineText, idx) => {
     const trimmed = lineText.trim();
     if (trimmed.startsWith('//') || trimmed.startsWith('/*')) return;
-    if (lineText.includes('/lab_learn') || lineText.includes('./lab_learn') || lineText.includes('../lab_learn')) {
+    if (
+      lineText.includes('/labs') || 
+      lineText.includes('./labs') || 
+      lineText.includes('../labs') ||
+      lineText.includes('/lab_learn') || 
+      lineText.includes('./lab_learn') || 
+      lineText.includes('../lab_learn')
+    ) {
       reportError(
         file,
         idx + 1,
-        'Illegal lab_learn Import in Production Engine Layer',
-        'Production components in /src/toolkit/ and /src/toolkit-extended/ must NEVER import from lab_learn. ' +
+        'Illegal Labs Import in Production Engine Layer',
+        'Production components in /src/toolkit/ and /src/toolkit-extended/ must NEVER import from labs. ' +
         'Lab tools are strictly opt-in for demos, testing, and dev tools.'
       );
     }

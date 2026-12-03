@@ -2,6 +2,11 @@ import React, { useRef } from "react";
 import { Panel } from "./types";
 import { PanelDragEvent, getTouchSlop } from "./touchSlop";
 import { PanelControls } from "./PanelControls";
+import {
+  getHostDragRegionAttributes,
+  handleHostDragPointerDown,
+  handleHostDragDoubleClick,
+} from "./platform";
 
 export interface PanelTitlebarProps {
   panel: Panel;
@@ -40,9 +45,24 @@ export const PanelTitlebar: React.FC<PanelTitlebarProps> = ({
   children,
   onContextMenu,
 }) => {
-  // App frame delegates its dragging to native host OS via data-tauri-drag-region
+  // App frame delegates its dragging to the registered native host shell bridge
   const isAppFrame = panel.variant === "app-frame" || panel.type === "app-frame";
+  const hostDragAttrs = getHostDragRegionAttributes(isAppFrame);
   const lastTapRef = useRef({ time: 0, x: 0, y: 0 });
+
+  const handleTitlebarPointerDown = (e: React.PointerEvent) => {
+    if (isAppFrame && handleHostDragPointerDown(e)) {
+      return;
+    }
+    onDragStart?.(e);
+  };
+
+  const handleTitlebarDoubleClick = (e: React.MouseEvent) => {
+    if (isAppFrame && handleHostDragDoubleClick(e)) {
+      return;
+    }
+    onDoubleClick?.(e);
+  };
 
   const handleContextMenu = (e: React.MouseEvent) => {
     if (onContextMenu) {
@@ -72,12 +92,12 @@ export const PanelTitlebar: React.FC<PanelTitlebarProps> = ({
 
   return (
     <div
-      onPointerDown={onDragStart}
-      onMouseDown={onDragStart}
+      onPointerDown={handleTitlebarPointerDown}
+      onMouseDown={!isAppFrame ? onDragStart : undefined}
       onPointerUp={handlePointerUp}
-      onDoubleClick={onDoubleClick}
+      onDoubleClick={handleTitlebarDoubleClick}
       onContextMenu={handleContextMenu}
-      data-tauri-drag-region={isAppFrame ? "true" : undefined}
+      {...hostDragAttrs}
       className={`flex items-center justify-between h-6 w-full bg-neutral-200 dark:bg-[#1a1a1a] select-none text-[11px] px-2 border-b border-neutral-300 dark:border-neutral-800 shrink-0 ${
         onDragStart && !isAppFrame
           ? "cursor-move active:cursor-grabbing touch-none hover:bg-neutral-300 dark:hover:bg-[#222]"

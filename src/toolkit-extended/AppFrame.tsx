@@ -31,8 +31,15 @@ import { usePanelContext, useWorkspace } from '../toolkit/WorkspaceContext';
 import FloatingWindow from '../toolkit/FloatingWindow';
 import PanelWrapper from '../toolkit/PanelWrapper';
 import { globalCommandRegistry } from '../toolkit/CommandRegistry';
-import { globalPlatformRegistry, PlatformConfig } from '../toolkit/platform';
-import { RadialHoldIndicator, TouchSimulatorOverlay } from './touch-mode';
+import {
+  globalPlatformRegistry,
+  PlatformConfig,
+  HostWindowBridge,
+  getHostDragRegionAttributes,
+  handleHostDragPointerDown,
+  handleHostDragDoubleClick,
+} from '../toolkit/platform';
+import { RadialHoldIndicator } from './touch-mode';
 import PlatformWindowControls from './platform/PlatformWindowControls';
 import { getAccentCssVars } from './platform/accentResolver';
 import { useCommandDispatcher } from './useCommandDispatcher';
@@ -106,15 +113,19 @@ export default function AppFrame(props: AppFrameProps = {}) {
     clipboardAdapter: props.clipboardAdapter ?? (currentPanel?.state?.clipboardAdapter as ClipboardAdapter | undefined),
   });
   
-  // Platform configuration state (subscribes to live platform switches in Dev Hub)
+  // Platform configuration & host shell bridge state (subscribes to live switches)
   const [platformConfig, setPlatformConfig] = useState<PlatformConfig>(() => 
     globalPlatformRegistry.getConfig()
   );
+  const [hostBridge, setHostBridge] = useState<HostWindowBridge>(() =>
+    globalPlatformRegistry.getHostBridge()
+  );
 
-  // Subscribe to live platform toggles (e.g. from Dev Hub Settings)
+  // Subscribe to live platform / host bridge updates
   useEffect(() => {
     return globalPlatformRegistry.subscribe((newConfig) => {
       setPlatformConfig(newConfig);
+      setHostBridge(globalPlatformRegistry.getHostBridge());
     });
   }, []);
 
@@ -187,6 +198,31 @@ export default function AppFrame(props: AppFrameProps = {}) {
   const titleText = props.title || currentPanel.title || 'AWE App Frame';
   const isControlsLeft = platformConfig.controlsPosition === 'left';
   const accentCssVars = getAccentCssVars(platformConfig.accentColor);
+  const hostDragAttrs = getHostDragRegionAttributes(true, hostBridge);
+
+  const handleCloseWindow = () => {
+    if (hostBridge.close) {
+      hostBridge.close();
+      return;
+    }
+    actions.onClosePanel(currentPanel.id);
+  };
+
+  const handleMaximizeWindow = () => {
+    if (hostBridge.toggleMaximize) {
+      hostBridge.toggleMaximize();
+      return;
+    }
+    actions.onToggleFullScreen?.(currentPanel.id);
+  };
+
+  const handleMinimizeWindow = () => {
+    if (hostBridge.minimize) {
+      hostBridge.minimize();
+      return;
+    }
+    actions.onToggleCollapse?.(currentPanel.id);
+  };
 
   return (
     <div 
@@ -196,12 +232,14 @@ export default function AppFrame(props: AppFrameProps = {}) {
       
       {/* =====================================================================
           SECTION 1: NATIVE OS-STYLE TITLE BAR
-          - Draggable via host OS (Tauri / Electron) using data-tauri-drag-region.
+          - Draggable via active HostWindowBridge (Tauri, CEF + winit, Electron).
           - Window controls sit on the LEFT for macOS, or RIGHT for Windows/Linux.
           - Title is centered for macOS, or left-aligned for Windows/Linux.
          ===================================================================== */}
       <div 
-        data-tauri-drag-region
+        {...hostDragAttrs}
+        onPointerDown={(e) => handleHostDragPointerDown(e, hostBridge)}
+        onDoubleClick={(e) => handleHostDragDoubleClick(e, hostBridge)}
         className="px-3 py-2 flex items-center justify-between border-b border-neutral-200 dark:border-neutral-800 bg-neutral-200 dark:bg-[#1a1a1a] select-none shrink-0 cursor-default"
       >
         {/* Left Side: Controls on macOS, or Title on Windows/Linux */}
@@ -209,9 +247,9 @@ export default function AppFrame(props: AppFrameProps = {}) {
           {isControlsLeft ? (
             <PlatformWindowControls 
               config={platformConfig}
-              onClose={() => actions.onClosePanel(currentPanel.id)}
-              onMaximize={() => actions.onToggleFullScreen?.(currentPanel.id)}
-              onMinimize={() => actions.onToggleCollapse?.(currentPanel.id)}
+              onClose={handleCloseWindow}
+              onMaximize={handleMaximizeWindow}
+              onMinimize={handleMinimizeWindow}
             />
           ) : (
             <div className="flex items-center gap-2">
@@ -243,9 +281,9 @@ export default function AppFrame(props: AppFrameProps = {}) {
               {props.actionSlot}
               <PlatformWindowControls 
                 config={platformConfig}
-                onClose={() => actions.onClosePanel(currentPanel.id)}
-                onMaximize={() => actions.onToggleFullScreen?.(currentPanel.id)}
-                onMinimize={() => actions.onToggleCollapse?.(currentPanel.id)}
+                onClose={handleCloseWindow}
+                onMaximize={handleMaximizeWindow}
+                onMinimize={handleMinimizeWindow}
               />
             </div>
           )}
@@ -426,10 +464,9 @@ export default function AppFrame(props: AppFrameProps = {}) {
       {props.extraModals}
 
       {/* =====================================================================
-          SECTION 5: TOUCH MODE FEEDBACK & DEV SIMULATOR
+          SECTION 5: TOUCH MODE FEEDBACK (PRODUCTION COMPONENT)
          ===================================================================== */}
       <RadialHoldIndicator />
-      <TouchSimulatorOverlay />
     </div>
   );
 }

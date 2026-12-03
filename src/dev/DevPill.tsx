@@ -105,7 +105,7 @@ export default function DevPill({ onOpenMenu, onOpenDocs }: DevPillProps) {
             ? 'text-emerald-400 hover:text-emerald-300'
             : 'text-neutral-400 hover:text-neutral-200'
         }`}
-        title={`Toggle Touch Mode (${isTouchMode ? 'ON: 400ms dock hold active' : 'OFF: Desktop pointer'})`}
+        title={`Toggle Touch Mode (${isTouchMode ? 'ON: Armed Docking active (tap grip to arm)' : 'OFF: Desktop pointer'})`}
       >
         <Smartphone size={12} className={isTouchMode ? 'text-emerald-400 animate-pulse' : 'text-neutral-500'} />
         <span>{isTouchMode ? 'Touch ON' : 'Touch'}</span>

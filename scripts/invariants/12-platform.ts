@@ -1,5 +1,14 @@
 import { it, suiteHeader, runIfDirect } from './harness';
-import { globalPlatformRegistry, detectHostPlatform } from '../../src/toolkit/platform';
+import {
+  globalPlatformRegistry,
+  detectHostPlatform,
+  DEFAULT_TAURI_HOST_BRIDGE,
+  ELECTRON_HOST_BRIDGE,
+  createCefWinitBridge,
+  getHostDragRegionAttributes,
+  handleHostDragPointerDown,
+  handleHostDragDoubleClick,
+} from '../../src/toolkit/platform';
 
 export function runPlatformSuite() {
   suiteHeader(12, 'Platform & OS Adaptive Engine Invariants');
@@ -114,6 +123,89 @@ export function runPlatformSuite() {
     // Restore defaults
     globalPlatformRegistry.setAccentColor(null);
     globalPlatformRegistry.setMode('auto');
+  });
+
+  it('Resolves HostWindowBridge drag attributes and IPC callbacks for Tauri, Electron, and CEF + winit', () => {
+    // 1. Default Tauri bridge emits data-tauri-drag-region
+    const defaultBridge = globalPlatformRegistry.getHostBridge();
+    if (defaultBridge.kind !== 'tauri' || defaultBridge.dragMode !== 'attribute') {
+      throw new Error(`Expected default Tauri bridge, got: ${defaultBridge.kind} (${defaultBridge.dragMode})`);
+    }
+    const tauriAttrs = getHostDragRegionAttributes(true);
+    if (tauriAttrs['data-tauri-drag-region'] !== 'true' || tauriAttrs['data-awe-drag-region'] !== 'true') {
+      throw new Error('Default Tauri bridge must emit data-tauri-drag-region and data-awe-drag-region');
+    }
+
+    // 2. CEF + winit IPC bridge triggers startWindowDrag / toggleMaximize while skipping excluded targets
+    const counts = { drag: 0, maximize: 0, notify: 0 };
+    const unsub = globalPlatformRegistry.subscribe(() => {
+      counts.notify++;
+    });
+
+    const cefIpcBridge = createCefWinitBridge({
+      startWindowDrag: () => { counts.drag++; },
+      toggleMaximize: () => { counts.maximize++; },
+    });
+    globalPlatformRegistry.setHostBridge(cefIpcBridge);
+
+    if (counts.notify !== 1) {
+      throw new Error('setHostBridge must notify platform subscribers');
+    }
+    const ipcAttrs = getHostDragRegionAttributes(true);
+    if (ipcAttrs['data-awe-drag-region'] !== 'true' || ipcAttrs['data-tauri-drag-region'] !== undefined) {
+      throw new Error('CEF IPC bridge must emit data-awe-drag-region without data-tauri-drag-region');
+    }
+
+    const plainTarget = { closest: () => null } as unknown as EventTarget;
+    const buttonTarget = { closest: (sel: string) => (sel.includes('button') ? {} : null) } as unknown as EventTarget;
+
+    if (!handleHostDragPointerDown({ button: 0, target: plainTarget }) || counts.drag !== 1) {
+      throw new Error('CEF IPC bridge must invoke startWindowDrag on primary pointerDown');
+    }
+    if (handleHostDragPointerDown({ button: 2, target: plainTarget }) || counts.drag !== 1) {
+      throw new Error('CEF IPC bridge must ignore non-primary pointer button');
+    }
+    if (handleHostDragPointerDown({ button: 0, target: buttonTarget }) || counts.drag !== 1) {
+      throw new Error('CEF IPC bridge must ignore interactive/excluded targets');
+    }
+    if (!handleHostDragDoubleClick({ target: plainTarget }) || counts.maximize !== 1) {
+      throw new Error('CEF IPC bridge must invoke toggleMaximize on titlebar double-click');
+    }
+    if (handleHostDragDoubleClick({ target: buttonTarget }) || counts.maximize !== 1) {
+      throw new Error('CEF IPC bridge must ignore excluded targets on double-click');
+    }
+
+    // 3. CEF CefDragHandler::OnDraggableRegionsChanged / Electron CSS region bridge
+    const cefCssBridge = createCefWinitBridge();
+    if (cefCssBridge.dragMode !== 'css-region') {
+      throw new Error('createCefWinitBridge() without startWindowDrag must default to css-region mode');
+    }
+    const cssAttrs = getHostDragRegionAttributes(true, cefCssBridge);
+    if (cssAttrs['data-awe-css-drag-region'] !== 'true') {
+      throw new Error('css-region bridge must emit data-awe-css-drag-region');
+    }
+    const electronAttrs = getHostDragRegionAttributes(true, ELECTRON_HOST_BRIDGE);
+    if (electronAttrs['data-awe-css-drag-region'] !== 'true') {
+      throw new Error('ELECTRON_HOST_BRIDGE must emit data-awe-css-drag-region');
+    }
+
+    // 4. Hybrid mode emits both attribute and CSS region and still runs IPC
+    let hybridDragCalls = 0;
+    const hybridBridge = createCefWinitBridge({
+      dragMode: 'hybrid',
+      startWindowDrag: () => { hybridDragCalls++; },
+    });
+    const hybridAttrs = getHostDragRegionAttributes(true, hybridBridge);
+    if (hybridAttrs['data-tauri-drag-region'] !== 'true' || hybridAttrs['data-awe-css-drag-region'] !== 'true') {
+      throw new Error('hybrid bridge must emit both data-tauri-drag-region and data-awe-css-drag-region');
+    }
+    if (!handleHostDragPointerDown({ button: 0, target: plainTarget }, hybridBridge) || hybridDragCalls !== 1) {
+      throw new Error('hybrid bridge must also invoke startWindowDrag on pointerDown');
+    }
+
+    // Restore default Tauri bridge
+    unsub();
+    globalPlatformRegistry.setHostBridge(DEFAULT_TAURI_HOST_BRIDGE);
   });
 }
 

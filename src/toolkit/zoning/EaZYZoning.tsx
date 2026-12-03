@@ -1,7 +1,7 @@
 import React from 'react';
 import { Panel } from '../types';
 import PanelWrapper from '../PanelWrapper';
-import { useWorkspace } from '../WorkspaceContext';
+import { useWorkspaceActions } from '../WorkspaceContext';
 import { ZoningComponentProps } from './types';
 
 /**
@@ -19,7 +19,7 @@ function isRootLayoutCandidate(panel: Panel): boolean {
  * with inward docking active on Core panel bodies.
  */
 export default function EaZYZoning(props: ZoningComponentProps) {
-  const { actions } = useWorkspace();
+  const actions = useWorkspaceActions();
   const panels = props.panels;
   
   // AppFrame invariant: If an app-frame exists, it is the sole root shell container

@@ -6,7 +6,7 @@ import { PanelHeader } from "./PanelHeader";
 import { PanelSubheader } from "./PanelSubheader";
 import { PanelHandle } from "./PanelHandle";
 import { PanelControls } from "./PanelControls";
-import { PanelDragEvent, getTouchSlop, hasExceededTouchSlop } from "./touchSlop";
+import { PanelDragEvent, getTouchSlop, hasExceededTouchSlop, TOUCH_SLOP } from "./touchSlop";
 import { X } from "lucide-react";
 
 export interface HeaderProps {
@@ -30,6 +30,10 @@ export interface HeaderProps {
   headerLayout?: "row" | "col";
   onContextMenu?: (e: React.MouseEvent) => void;
   minimalControls?: boolean;
+  onArmDock?: (panel: Panel | null) => void;
+  isArmed?: boolean;
+  className?: string;
+  onToggleCollapse?: (id: string) => void;
 }
 
 export interface UpperHeaderProps {
@@ -44,6 +48,26 @@ export interface UpperHeaderProps {
   onPopout?: (id: string, width?: number, height?: number) => void;
   onToggleCollapse?: (id: string) => void;
   isCollapsed?: boolean;
+}
+
+export type HeaderRenderer = (props: HeaderProps) => React.ReactNode;
+
+const customHeaderVariants = new Map<string, HeaderRenderer>();
+
+export function registerHeaderVariant(id: string, renderer: HeaderRenderer): void {
+  customHeaderVariants.set(id, renderer);
+}
+
+export function unregisterHeaderVariant(id: string): void {
+  customHeaderVariants.delete(id);
+}
+
+export function getHeaderVariant(id: string): HeaderRenderer | undefined {
+  return customHeaderVariants.get(id);
+}
+
+export function hasHeaderVariant(id: string): boolean {
+  return customHeaderVariants.has(id);
 }
 
 /**
@@ -74,7 +98,8 @@ export function UpperHeader({
     panel.state?.suppressTitlebar ||
     panel.headerVariant === 'unified' ||
     panel.headerVariant === 'custom' ||
-    panel.headerVariant === 'none'
+    panel.headerVariant === 'none' ||
+    (panel.headerVariant && hasHeaderVariant(panel.headerVariant))
   ) {
     return null;
   }
@@ -101,7 +126,7 @@ export function UpperHeader({
  * If the panel is a multi-tab stack, peels the active tab out for docking.
  * Otherwise, docks the panel directly.
  */
-function triggerGripDockDrag(
+export function triggerGripDockDrag(
   e: PanelDragEvent,
   panel: Panel,
   onDockDragStart: (e: PanelDragEvent, panelOverride?: Panel) => void
@@ -115,6 +140,131 @@ function triggerGripDockDrag(
   } else {
     onDockDragStart(e, panel);
   }
+}
+
+let lastArmTimestamp = 0;
+
+/**
+ * Returns true if Touch Mode or Simulated Touch is globally active
+ */
+export function isTouchModeActive(): boolean {
+  if (typeof document === 'undefined') return false;
+  return (
+    document.documentElement.getAttribute('data-awe-touch-mode') === 'true' ||
+    document.documentElement.getAttribute('data-awe-simulated-touch') === 'true'
+  );
+}
+
+/**
+ * Resolves the contextual tooltip for grip handles:
+ * - Touch Mode: describes tap-to-arm and un-armed move drag
+ * - Desktop Mode: describes drag-to-dock and context menu (never arming)
+ */
+export function getGripTooltip(isArmed = false): string {
+  if (!isTouchModeActive()) {
+    return 'Drag to dock (Right-click for options)';
+  }
+  return isArmed
+    ? 'Armed for docking. Tap to disarm or drag to dock.'
+    : 'Drag to move. Tap to arm docking.';
+}
+
+/**
+ * Universal toggle arm helper across all panel headers
+ */
+export function togglePanelArm(panel: Panel, onArmDock?: (panel: Panel | null) => void, isArmed = false) {
+  if (!onArmDock) return;
+  const isTouchActive = isTouchModeActive();
+  // In desktop mode (Touch Mode OFF), arming is strictly disabled (only disarming an existing armed state is permitted)
+  if (!isTouchActive && !isArmed) return;
+
+  const now = Date.now();
+  if (now - lastArmTimestamp < 50) return;
+  lastArmTimestamp = now;
+  onArmDock(isArmed ? null : panel);
+  if (typeof navigator !== 'undefined' && navigator.vibrate) {
+    try {
+      navigator.vibrate(isArmed ? [15] : [30, 20]);
+    } catch {}
+  }
+}
+
+/**
+ * Unified Pointer & Touch Interaction for PanelHandle:
+ * In Desktop (Mouse/Pen): Dragging immediately initiates dock drag. Clicking NEVER arms.
+ * In Touch Mode (Armed Docking):
+ * 1. Tapping (pointerup without moving > touch slop) arms or disarms docking (`onArmDock`).
+ * 2. Dragging while NOT armed immediately falls back to window move drag (zero accidental docks).
+ * 3. Dragging while armed initiates live spatial dock-drag.
+ * Zero hold timers, zero delays.
+ */
+export function handleGripPointerDown(
+  e: PanelDragEvent,
+  panel: Panel,
+  onDockDragStart: (e: PanelDragEvent, panelOverride?: Panel) => void,
+  onMoveDragStart?: (e: PanelDragEvent) => void,
+  onArmDock?: (panel: Panel | null) => void,
+  isArmed = false
+) {
+  e.stopPropagation();
+  const isTouchActive = isTouchModeActive();
+
+  // 1. DESKTOP MODE (Touch Mode OFF):
+  // Immediate live dock drag on grip handle for all pointer types (mouse, pen, touch).
+  // Passes original pointerdown event to onDockDragStart (handlePanelDragStart),
+  // which listens for drag displacement and starts spatial docking, while clicks/taps without movement are clean no-ops that never arm.
+  if (!isTouchActive) {
+    triggerGripDockDrag(e, panel, onDockDragStart);
+    return;
+  }
+
+  // 2. TOUCH MODE (Touch Mode ON):
+  // If already armed: dragging initiates immediate dock drag
+  if (isArmed) {
+    (e as any).startImmediate = true;
+    triggerGripDockDrag(e, panel, onDockDragStart);
+    return;
+  }
+
+  // If un-armed in Touch Mode:
+  // Disambiguate tap-to-arm vs un-armed move fallback
+  const startX = e.clientX;
+  const startY = e.clientY;
+  const startTime = Date.now();
+  const slop = getTouchSlop(e);
+  let gestureMoved = false;
+
+  const onMove = (moveEv: PointerEvent) => {
+    const dx = moveEv.clientX - startX;
+    const dy = moveEv.clientY - startY;
+    if (!gestureMoved && hasExceededTouchSlop(dx, dy, slop)) {
+      gestureMoved = true;
+      cleanup();
+      // In touch mode: Dragging without arming -> window move drag
+      (moveEv as any).isTouchMoveFallback = true;
+      onMoveDragStart?.(moveEv as any);
+    }
+  };
+
+  const onUp = () => {
+    cleanup();
+    if (!gestureMoved) {
+      const elapsed = Date.now() - startTime;
+      if (elapsed < 600) {
+        togglePanelArm(panel, onArmDock, isArmed);
+      }
+    }
+  };
+
+  const cleanup = () => {
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', onUp);
+  };
+
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
+  window.addEventListener('pointercancel', onUp);
 }
 
 /**
@@ -142,6 +292,8 @@ export function CoreHeader(props: HeaderProps) {
     headerLayout,
     onContextMenu,
     minimalControls = false,
+    onArmDock,
+    isArmed = false,
   } = props;
   const tabPosition = panel.state?.tabPosition || (headerLayout === "row" ? "left" : "top");
   const isVerticalTab = tabPosition === "left" || tabPosition === "right";
@@ -192,14 +344,14 @@ export function CoreHeader(props: HeaderProps) {
         <div className="flex items-center gap-1.5 min-w-0">
           <PanelHandle
             panel={panel}
-            onDockDragStart={(e) => {
-              e.stopPropagation();
-              triggerGripDockDrag(e, panel, onDockDragStart);
-            }}
+            onDockDragStart={(e) =>
+              handleGripPointerDown(e, panel, onDockDragStart, onMoveDragStart, onArmDock, isArmed)
+            }
             onContextMenu={onContextMenu}
             orientation={isSide ? "vertical" : "horizontal"}
             isEazy={minimalControls}
-            title="Drag to dock (Right-click for options)"
+            className={isArmed ? "!text-sky-400 bg-sky-500/20 ring-1 ring-sky-400 rounded animate-pulse" : ""}
+            title={getGripTooltip(isArmed)}
           />
           {!isSide && (
             <span className="text-[9px] font-mono px-1 py-0.2 rounded bg-neutral-200 dark:bg-neutral-800 text-neutral-500 pointer-events-none shrink-0">
@@ -213,6 +365,7 @@ export function CoreHeader(props: HeaderProps) {
           panel={panel}
           host="subheader"
           isFloating={isFloating}
+          controlFilter={panel.state?.controlFilter}
           onClose={onClose}
           onToggleCollapse={toggleCollapse}
           onToggleFullScreen={onToggleFullScreen}
@@ -250,6 +403,8 @@ export function StandardHeader({
   headerLayout,
   onContextMenu,
   minimalControls = false,
+  onArmDock,
+  isArmed = false,
 }: HeaderProps) {
   const tabPosition = panel.state?.tabPosition || (headerLayout === "row" ? "left" : "top");
   const isVerticalTab = tabPosition === "left" || tabPosition === "right";
@@ -300,14 +455,14 @@ export function StandardHeader({
         <div className="flex items-center gap-1.5 min-w-0">
           <PanelHandle
             panel={panel}
-            onDockDragStart={(e) => {
-              e.stopPropagation();
-              triggerGripDockDrag(e, panel, onDockDragStart);
-            }}
+            onDockDragStart={(e) =>
+              handleGripPointerDown(e, panel, onDockDragStart, onMoveDragStart, onArmDock, isArmed)
+            }
             onContextMenu={onContextMenu}
             orientation={isSide ? "vertical" : "horizontal"}
             isEazy={minimalControls}
-            title="Drag to dock (Right-click for options)"
+            className={isArmed ? "!text-sky-400 bg-sky-500/20 ring-1 ring-sky-400 rounded animate-pulse" : ""}
+            title={getGripTooltip(isArmed)}
           />
         </div>
         {/* Priority #2: Controls cascade to Subheader when Titlebar is absent */}
@@ -315,6 +470,7 @@ export function StandardHeader({
           panel={panel}
           host="subheader"
           isFloating={isFloating}
+          controlFilter={panel.state?.controlFilter}
           onClose={onClose}
           onToggleCollapse={toggleCollapse}
           onToggleFullScreen={onToggleFullScreen}
@@ -345,6 +501,9 @@ export function WindowHeader({
   headerLayout,
   onContextMenu,
   minimalControls = false,
+  onMoveDragStart,
+  onArmDock,
+  isArmed = false,
 }: HeaderProps) {
   const tabPosition = panel.state?.tabPosition || (headerLayout === "row" ? "left" : "top");
   const handleLocation = panel.state?.handleLocation || "top";
@@ -396,15 +555,14 @@ export function WindowHeader({
       >
         <PanelHandle
           panel={panel}
-          onDockDragStart={(e) => {
-            e.stopPropagation();
-            onDockDragStart(e);
-          }}
+          onDockDragStart={(e) =>
+            handleGripPointerDown(e, panel, onDockDragStart, onMoveDragStart, onArmDock, isArmed)
+          }
           onContextMenu={onContextMenu}
           orientation={isSide ? "vertical" : "horizontal"}
           gripType="full-width"
-          className="w-full h-full flex-1"
-          title="Drag group to dock (Right-click for options)"
+          className={`w-full h-full flex-1 ${isArmed ? "!text-sky-400 bg-sky-500/20 ring-1 ring-sky-400 rounded animate-pulse" : ""}`}
+          title={getGripTooltip(isArmed)}
         />
       </PanelSubheader>
     </div>
@@ -425,12 +583,18 @@ export function UnifiedHeader({
   onDockDragStart,
   onDoubleClick,
   onClose,
+  toggleCollapse,
+  onToggleFullScreen,
+  onPopout,
+  onUndock,
   onSelectTab,
   onCloseTab,
   onReorderTabs,
   headerLayout,
   onContextMenu,
   minimalControls = false,
+  onArmDock,
+  isArmed = false,
 }: HeaderProps) {
   const tabPosition = panel.state?.tabPosition || (headerLayout === "row" ? "left" : "top");
   const isVerticalTab = tabPosition === "left" || tabPosition === "right";
@@ -479,63 +643,30 @@ export function UnifiedHeader({
         } items-center justify-between bg-neutral-100 dark:bg-[#1a1a1a] border-${
           isSide ? "r" : "b"
         } border-neutral-200 dark:border-neutral-800 px-1 select-none touch-none`}
-        onPointerDown={onMoveDragStart}
-        onMouseDown={onMoveDragStart}
+        onPointerDown={(e) => {
+          const target = e.target as HTMLElement;
+          if (target.closest(".window-control-btn")) return;
+          if (target.closest('[data-dock-handle="true"]')) return;
+          if (isArmed) {
+            triggerGripDockDrag(e, panel, onDockDragStart);
+            return;
+          }
+          if (isFloating) onMoveDragStart?.(e);
+        }}
         onDoubleClick={onDoubleClick}
         onContextMenu={onContextMenu}
       >
         <div className={`flex items-center gap-1 min-w-0 flex-1 ${isSide ? "flex-col" : "truncate"}`}>
           <PanelHandle
             panel={panel}
-            onDockDragStart={(e) => {
-              e.stopPropagation();
-              const isTouchActive = typeof document !== 'undefined' && document.documentElement.getAttribute('data-awe-touch-mode') === 'true';
-              if (!isTouchActive) {
-                triggerGripDockDrag(e, panel, onDockDragStart);
-                return;
-              }
-
-              const startX = e.clientX;
-              const startY = e.clientY;
-              const slop = getTouchSlop(e);
-              let gestureMoved = false;
-
-              const timer = setTimeout(() => {
-                if (!gestureMoved) {
-                  if (typeof navigator !== 'undefined' && navigator.vibrate) {
-                    try { navigator.vibrate(40); } catch {}
-                  }
-                  cleanup();
-                  triggerGripDockDrag(e, panel, onDockDragStart);
-                }
-              }, 400);
-
-              const onMove = (moveEv: PointerEvent) => {
-                const dx = moveEv.clientX - startX;
-                const dy = moveEv.clientY - startY;
-                if (hasExceededTouchSlop(dx, dy, slop)) {
-                  clearTimeout(timer);
-                  gestureMoved = true;
-                  cleanup();
-                  triggerGripDockDrag(e, panel, onDockDragStart);
-                }
-              };
-
-              const cleanup = () => {
-                clearTimeout(timer);
-                window.removeEventListener('pointermove', onMove);
-                window.removeEventListener('pointerup', cleanup);
-                window.removeEventListener('pointercancel', cleanup);
-              };
-
-              window.addEventListener('pointermove', onMove);
-              window.addEventListener('pointerup', cleanup);
-              window.addEventListener('pointercancel', cleanup);
-            }}
+            onDockDragStart={(e) =>
+              handleGripPointerDown(e, panel, onDockDragStart, onMoveDragStart, onArmDock, isArmed)
+            }
             onContextMenu={onContextMenu}
             orientation={isSide ? "vertical" : "horizontal"}
             isEazy={minimalControls}
-            title="Drag to move (Hold 400ms to dock)"
+            className={isArmed ? "!text-sky-400 bg-sky-500/20 ring-1 ring-sky-400 rounded animate-pulse" : ""}
+            title={getGripTooltip(isArmed)}
           />
           {!isSide && (
             <span className="text-[11px] font-medium text-neutral-600 dark:text-neutral-300 truncate pointer-events-none">
@@ -548,7 +679,13 @@ export function UnifiedHeader({
           panel={panel}
           host="subheader"
           isFloating={isFloating}
+          shouldRender={true}
+          controlFilter={panel.state?.controlFilter || ['close']}
           onClose={onClose}
+          onToggleCollapse={toggleCollapse}
+          onToggleFullScreen={onToggleFullScreen}
+          onPopout={onPopout}
+          onUndock={onUndock}
         />
       </div>
     </div>
@@ -577,7 +714,13 @@ export function PanelHeaderComponent(props: HeaderProps) {
     }
   }
 
-  // 2. Handle explicit suppression / shell variants
+  // 2. Custom registered header variant hook
+  if (panel.headerVariant && customHeaderVariants.has(panel.headerVariant)) {
+    const customRenderer = customHeaderVariants.get(panel.headerVariant)!;
+    return <>{customRenderer(props)}</>;
+  }
+
+  // 3. Handle explicit suppression / shell variants
   if (
     panel.headerVariant === "custom" ||
     panel.headerVariant === "app-shell" ||

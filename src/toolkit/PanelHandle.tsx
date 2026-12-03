@@ -14,6 +14,7 @@ export interface PanelHandleProps {
   title?: string;
   children?: React.ReactNode;
   onContextMenu?: (e: React.MouseEvent) => void;
+  onClick?: (e: React.MouseEvent) => void;
   gripType?: PanelGripType;
   explicitGripType?: PanelGripType;
   dotSize?: number;
@@ -67,6 +68,7 @@ export const PanelHandle: React.FC<PanelHandleProps> = ({
   title = "Drag to dock (Right-click for options)",
   children,
   onContextMenu,
+  onClick,
   gripType,
   explicitGripType = gripType,
   dotSize = 2,
@@ -116,6 +118,12 @@ export const PanelHandle: React.FC<PanelHandleProps> = ({
       data-dock-handle="true"
       data-panel-id={panel.id}
       onPointerDown={onDockDragStart}
+      onClick={(e) => {
+        if (onClick) {
+          e.stopPropagation();
+          onClick(e);
+        }
+      }}
       onContextMenu={handleContextMenu}
       className={`group inline-flex items-center justify-center cursor-crosshair touch-none text-neutral-400 hover:text-sky-500 hover:bg-neutral-200 dark:hover:bg-neutral-800 rounded transition-colors select-none ${
         isFullWidth

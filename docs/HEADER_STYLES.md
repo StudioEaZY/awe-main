@@ -55,31 +55,70 @@ export function MyCustomHeader({ panel, isFloating, onClose }: MyHeaderProps) {
 #### Blind Structural Checks & Conflict Warnings
 - If `host` is omitted, `<PanelControls />` renders directly.
 - Standard Core primitives provide structural hosts (`host="titlebar"` for floating; `host="subheader"` for docked).
+- If floating, `host="subheader"` renders controls when the titlebar is suppressed (`panel.state.suppressTitlebar`), subheader is preferred (`panel.state.preferSubheaderControls`), or `panel.state.controlHost === 'subheader'`.
 - If conflicting hosts mount simultaneously on the same panel in development, Core logs a non-blocking `console.warn`. Developers can silence this via `silent={true}` or `panel.state.suppressControlWarnings = true`.
+
+#### 🎛️ Control Filtering & Allowlisting (`controlFilter`)
+Developers can declaratively restrict which buttons render (e.g., only the close `X` button for minimal unified toolbars):
+- **Component Prop**: `<PanelControls controlFilter={['close']} />` or `<PanelControls controlFilter={['close', 'fullscreen']} />`
+- **Panel State**: `panel.state.controlFilter = ['close']` (automatically picked up across all Core and Extended headers)
+- **Header Variant**: Extended variants can specify a default `controlFilter` in `HeaderRegistry` (e.g. `unified` pre-registers `controlFilter: ['close']`).
+- **Supported IDs**: `'close' | 'collapse' | 'fullscreen' | 'popout' | 'undock' | 'dock'`. When omitted, all eligible buttons render.
 
 ---
 
 ## 🏛️ Extended Header Registry & Ready-to-Use Presets (`/src/toolkit-extended/headers/`)
 
-Toolkit Extended provides ready-to-use desktop components and an opt-in hook (`useHeaderControls`) encapsulating the 2 common desktop presets:
+Toolkit Extended provides 3 production-grade desktop header variants and a central `HeaderRegistry`. All 3 header styles are 100% production-ready, pure React components with zero runtime hotkeys or singleton state:
 
-1. **Preset 1: Standard Desktop (`<StandardDesktopHeader />`)**:
-   - Floating windows display window control buttons in `UpperHeader` (titlebar).
-   - Docked windows display control buttons on `PanelSubheader`.
-2. **Preset 2: Compact Unified (`<CompactUnifiedHeader />`)**:
-   - Single compact 24px toolbar row hosting controls, title, and docking handle directly.
-   - Floating OS titlebar is suppressed.
+1. **Preset 1: Decoupled Desktop Header (`<DecoupledDesktopHeader />`) [Default]**:
+   - Implements the strict 4-tier structural model: `Titlebar` (floating OS drag + controls) > `Header` (reserved strictly for tabs) > `Subheader` (docking handle + actions).
+   - Strict non-redundant title/control cascade: Titlebar > Header > Subheader.
+2. **Preset 2: Standard Unified Desktop (`<StandardDesktopHeader />`) & Compact (`<CompactUnifiedHeader />`)**:
+   - Single unified row combining move drag, handle docking trigger, title, and dynamic controls.
+   - Preserves headroom measurement and Zig-style orientation handshake (`orientationHandshake.ts`).
+3. **Preset 3: Tab-First Desktop Header (`<TabFirstDesktopHeader />`)**:
+   - Tab-first browser-style architecture where the tab strip serves as the primary header bar from initialization.
+
+---
+
+### 🕹️ Universal Grip Interaction Architecture (`handleGripPointerDown`)
+
+All production header variants (`UnifiedHeaders`, `DecoupledHeaders`, `TabFirstHeaders`, `StandardDesktopHeader`, `CompactUnifiedHeader`) and custom application headers route panel handle pointer interactions through the single `handleGripPointerDown` engine function (`/src/toolkit/PanelHeaders.tsx`).
+
+This guarantees 100% universal interaction behavior and strict mode separation across the engine:
+
+#### 1. Desktop Mode (Touch Mode OFF)
+- **Grip Drag**: Immediately initiates live spatial dock dragging (`onDockDragStart`, with `startImmediate: true` and 2px mouse slop filter).
+- **Header Toolbar Drag**: Moves the floating window (`onMoveDragStart`).
+- **Grip Click**: **NEVER ARMS**. The arm/disarm system is strictly reserved for touch mode; desktop mouse clicks on the grip handle are a no-op or open the right-click context menu, never entering the armed state.
+- **Tooltip**: Displays `"Drag to dock (Right-click for options)"` via `getGripTooltip()`.
+
+#### 2. Touch Mode (Touch Mode ON)
+- **Grip Tap**: Tapping without exceeding touch slop (8px) toggles Armed Docking (`togglePanelArm`), illuminating drop targets across the workspace.
+- **Un-Armed Grip Drag**: When un-armed, dragging the grip handle defaults cleanly to window move dragging (`onMoveDragStart`), preventing accidental docking when repositioning windows with a finger.
+- **Armed Grip Drag**: Dragging while armed initiates immediate spatial dock dragging with zero-deadzone handoff (`startImmediate: true`).
+- **Header Toolbar Drag**: Moves the floating window (or docks if armed).
+- **Mode Disable Sync**: Disabling Touch Mode dispatches `awe:touch-mode-disabled`, immediately disarming any lingering armed panel.
+- **Tooltip**: Displays `"Armed for docking. Tap to disarm or drag to dock."` or `"Drag to move. Tap to arm docking."` via `getGripTooltip()`.
 
 ```typescript
-import { globalHeaderRegistry, StandardDesktopHeader, CompactUnifiedHeader, useHeaderControls } from '@/toolkit-extended';
+import {
+  globalHeaderRegistry,
+  DecoupledDesktopHeader,
+  StandardDesktopHeader,
+  TabFirstDesktopHeader,
+  useHeaderControls,
+} from '@/toolkit-extended';
 
-// Register custom header variant in Extended
-globalHeaderRegistry.register({
-  id: 'studio-pro',
-  name: 'Studio Pro Header',
-  controlHost: 'subheader',
-});
+// Declarative usage in production:
+<AppFrame headerVariant="decoupled" />
+// Or custom panel header override:
+<Panel header={<DecoupledDesktopHeader panel={panel} />} />
 ```
+
+> [!NOTE]
+> The live interactive switcher widget (`SystemSwitcher`), `SystemRegistry`, and `Alt+1 / Alt+2 / Alt+3` live hotkey listeners are development tools and live strictly in `@/toolkit-extended/labs/system-switcher`. They are excluded from production bundles.
 
 
 ### Window Variant specific nuances

@@ -67,7 +67,7 @@ const QUICK_HELPERS = [
       { label: 'Touch (finger)', value: '8px (Euclidean)', desc: 'Android standard touch slop to distinguish taps from swipes' },
       { label: 'Pen (stylus)', value: '4px (Euclidean)', desc: 'Accommodates slight nib wobble on down/up' },
       { label: 'Mouse (cursor)', value: '2px (Euclidean)', desc: 'High-precision pointer micro-jitter filter' },
-      { label: 'Touch Dock Gating', value: '400ms Press & Hold', desc: 'Radial progress ring HUD before activating drop targets' },
+      { label: 'Tap-to-Arm Docking', value: '1-Tap / Slop Gate', desc: 'Tap grip to arm/illuminate drop zones; zero delay' },
     ]
   },
   {

@@ -1,4 +1,4 @@
-// Toolkit Extended Barrel Exports
+// Toolkit Extended Barrel Exports (Production Runtime)
 export * from './AppFrame';
 export * from './ExtendedHeaders';
 export * from './HotspotContextMenu';
@@ -6,7 +6,6 @@ export * from './PanelContextMenu';
 export * from './context-menu';
 export * from './ExtendedPanelHandle';
 export * from './iconRegistry';
-export * from './LayoutBar';
 export * from './defaultCommands';
 export * from './useCommand';
 export * from './commandUtils';
@@ -29,5 +28,6 @@ export * from './adapters/CommandAdapters';
 export * from './headers';
 export * from './animations';
 
-// Opt-in Developer Lab & Diagnostics Subsystem (@internal / @experimental)
-export * as labLearn from './lab_learn';
+// Opt-in Developer Labs & Diagnostics Subsystem (@internal / @experimental)
+export * as labs from './labs';
+export * as labLearn from './labs'; // Backward-compatible alias

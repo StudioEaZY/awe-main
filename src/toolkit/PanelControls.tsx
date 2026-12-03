@@ -4,6 +4,8 @@ import { Maximize2, Minimize2, X, ExternalLink, Maximize, AppWindow, Anchor } fr
 
 export type ControlHostPrimitive = 'titlebar' | 'subheader' | 'header' | 'grip' | 'custom' | string;
 
+export type ControlButtonId = 'fullscreen' | 'popout' | 'undock' | 'dock' | 'collapse' | 'close';
+
 export interface PanelControlsProps {
   panel: Panel;
   /** Optional structural host primitive identifying the caller. */
@@ -16,6 +18,13 @@ export interface PanelControlsProps {
   isFloating?: boolean;
   /** Silences duplicate/conflicting host warnings in development. */
   silent?: boolean;
+  /**
+   * Optional control button filter / allowlist.
+   * When provided, only buttons in this list are rendered.
+   * Can also be set declaratively via panel.state.controlFilter.
+   * When omitted, all eligible buttons are rendered.
+   */
+  controlFilter?: ControlButtonId[];
   onClose?: (id: string) => void;
   onToggleCollapse?: (id: string) => void;
   toggleCollapse?: () => void;
@@ -69,9 +78,14 @@ export function shouldHostRenderButtons(
   }
 
   if (host === 'subheader') {
-    // If floating, titlebar takes priority unless titlebar is suppressed or subheader is explicitly preferred
+    // If floating, titlebar takes priority unless titlebar is suppressed,
+    // subheader is explicitly preferred, or controlHost is explicitly 'subheader'
     if (isFloating) {
-      return Boolean(panel.state?.suppressTitlebar || panel.state?.preferSubheaderControls);
+      return Boolean(
+        panel.state?.suppressTitlebar ||
+        panel.state?.preferSubheaderControls ||
+        panel.state?.controlHost === 'subheader'
+      );
     }
     return true; // Docked panels render controls on subheader by default
   }
@@ -99,6 +113,7 @@ export const PanelControls: React.FC<PanelControlsProps> = ({
   visible,
   isFloating = false,
   silent = false,
+  controlFilter,
   onClose,
   onToggleCollapse,
   toggleCollapse,
@@ -141,6 +156,9 @@ export const PanelControls: React.FC<PanelControlsProps> = ({
     }
     activeHostsTracker.set(panel.id, { host, timestamp: now });
   }
+
+  const effectiveFilter: ControlButtonId[] | undefined = controlFilter || panel.state?.controlFilter;
+  const isAllowed = (id: ControlButtonId) => !effectiveFilter || effectiveFilter.includes(id);
 
   const closable = panel.state?.closable !== false;
   const collapsible = panel.state?.collapsible !== false;
@@ -198,7 +216,7 @@ export const PanelControls: React.FC<PanelControlsProps> = ({
       onPointerDown={(e) => e.stopPropagation()}
       onMouseDown={(e) => e.stopPropagation()}
     >
-      {fullscreenable && onToggleFullScreen && (
+      {isAllowed('fullscreen') && fullscreenable && onToggleFullScreen && (
         <button
           type="button"
           onClick={handleFullScreen}
@@ -209,7 +227,7 @@ export const PanelControls: React.FC<PanelControlsProps> = ({
         </button>
       )}
 
-      {popoutable && onPopout && (
+      {isAllowed('popout') && popoutable && onPopout && (
         <button
           type="button"
           onClick={handlePopout}
@@ -220,7 +238,7 @@ export const PanelControls: React.FC<PanelControlsProps> = ({
         </button>
       )}
 
-      {undockable && !isFloating && onUndock && (
+      {isAllowed('undock') && undockable && !isFloating && onUndock && (
         <button
           type="button"
           onClick={handleUndock}
@@ -231,7 +249,7 @@ export const PanelControls: React.FC<PanelControlsProps> = ({
         </button>
       )}
 
-      {undockable && isFloating && onDock && (
+      {isAllowed('dock') && undockable && isFloating && onDock && (
         <button
           type="button"
           onClick={handleDock}
@@ -242,7 +260,7 @@ export const PanelControls: React.FC<PanelControlsProps> = ({
         </button>
       )}
 
-      {collapsible && (onToggleCollapse || toggleCollapse) && (
+      {isAllowed('collapse') && collapsible && (onToggleCollapse || toggleCollapse) && (
         <button
           type="button"
           onClick={handleCollapse}
@@ -253,7 +271,7 @@ export const PanelControls: React.FC<PanelControlsProps> = ({
         </button>
       )}
 
-      {closable && onClose && (
+      {isAllowed('close') && closable && onClose && (
         <button
           type="button"
           onClick={handleClose}

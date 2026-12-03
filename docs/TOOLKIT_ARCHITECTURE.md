@@ -93,17 +93,16 @@ If an element requires positioning, docking, or floating inside the workspace, *
 
 ---
 
-## 🛸 TAURI DESKTOP ADAPTIONS & BINDER OVERLAYS
+## 🛸 HOST SHELL ADAPTIONS (TAURI, CEF + WINIT, ELECTRON)
 
-When running inside Tauri or desktop webviews:
+AWE decouples `app-frame` titlebar dragging and OS window controls from any single desktop wrapper via `HostWindowBridge` in `/src/toolkit/platform.ts`:
 
-* **Cursor Safety Barriers (select-none)**: During active resizing or dragging, the root container receives `.select-none` to prevent text selection from disrupting pointer capture.
-* **Tauri Webview Dragging Rules**: Top titlebars use `data-tauri-drag-region` on the outer app shell to delegate dragging to native window frames. Child interactive buttons use `-webkit-app-region: no-drag`:
-  ```css
-  .window-control-btn, .panel-header-btn {
-    -webkit-app-region: no-drag;
-  }
-  ```
+* **Cursor Safety Barriers (`select-none`)**: During active resizing or dragging, the root container receives `.select-none` to prevent text selection from disrupting pointer capture.
+* **Host Drag Delegation (`globalPlatformRegistry.setHostBridge`)**:
+  * **Tauri (default — `dragMode: 'attribute'`)**: Emits `data-tauri-drag-region` alongside `data-awe-drag-region`.
+  * **CEF + winit (IPC — `dragMode: 'ipc'`)**: Register `createCefWinitBridge({ startWindowDrag, startWindowResize, minimize, toggleMaximize, close })`. Primary `pointerDown` on `app-frame` titlebars invokes `startWindowDrag()` (ignoring buttons, inputs, grips, and `[data-awe-no-drag="true"]`) to trigger `winit::window::Window::drag_window()`, while double-click calls `toggleMaximize()` and `AppFrame` window controls route directly to the bridge.
+  * **CEF `CefDragHandler::OnDraggableRegionsChanged` / Electron (`dragMode: 'css-region'`)**: Emits `data-awe-css-drag-region="true"`, which `/src/toolkit/styles.css` maps to `-webkit-app-region: drag` with `no-drag` on interactive controls (`.window-control-btn`, `.panel-header-btn`, `[data-awe-no-drag="true"]`, `button`, `input`, etc.).
+  * **Hybrid (`dragMode: 'hybrid'`)**: Emits both attribute and CSS drag-region markers while keeping IPC callbacks active.
 * **Native Coordinate Syncing**: `FloatingWindow` positions (`x`, `y`, `width`, `height`, `zIndex`) emit standard update callbacks. In desktop wrappers, these coordinates synchronize with native window child views.
 
 ---
@@ -236,5 +235,25 @@ npm run test:invariants:commands
 npm run test:invariants:tabs
 npm run test:invariants:zoning
 ```
+
+---
+
+## ⚡ WORKSPACE ACTIONS CONTEXT & RENDER ISOLATION
+
+To satisfy Rule 8 ("Write React Like Zig — visible costs, zero hidden allocations, no magic"):
+
+1. **Decoupled Actions Provider (`WorkspaceActionsContext` / `useWorkspaceActions()`)**:
+   - `WorkspaceContext` provides the full workspace state (`panels`, `activePanelId`, `draggedPanelId`, etc.) and `actions`.
+   - Structural and contextual components (`EaZYZoning`, `PanelNestedContainer`, `HotspotContextMenu`) frequently need only layout command triggers, not reactive panel coordinates.
+   - Consuming `useWorkspaceActions()` isolates them from panel state updates, preventing cascading re-renders during high-frequency dragging and divider resizing.
+   - For backwards compatibility, `useWorkspace()` transparently falls back to `actions` from `WorkspaceActionsContext`.
+
+2. **Pointer Event Standardization (Zero Duplicate Listeners)**:
+   - Coordinators in `useWorkspaceState.ts` and `usePopoutState.ts` attach strictly to unified Pointer Events (`pointermove`, `pointerup`, `pointercancel`).
+   - Redundant `mousemove` and `mouseup` duplicate listeners have been systematically eliminated, preventing double calculations (up to 240 calls/sec on 120Hz displays).
+
+3. **In-Memory IPC vs Synchronous Storage Gating**:
+   - Cross-window spatial drag coordinates (`CROSS_DOCK_DRAG_MOVE`) route exclusively through memory-backed `BroadcastChannel`.
+   - Synchronous `localStorage.setItem` is strictly gated as an offline fallback when `BroadcastChannel` is unavailable, eliminating disk I/O stutter on the main rendering thread during drag operations.
 
 

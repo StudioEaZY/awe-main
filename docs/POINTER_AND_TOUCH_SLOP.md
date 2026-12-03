@@ -68,10 +68,10 @@ Every draggable or resizable primitive follows this deterministic lifecycle:
   ├── If isSlopExceeded === false:
   │     └── If Math.hypot(dx, dy) < slop: RETURN (ignore micro-wobble)
   │     └── If Math.hypot(dx, dy) >= slop: Set isSlopExceeded = true, start drag state
+  │         (Mouse pointers and handed-off gestures start immediately on pixel 1 with 0ms delay)
   │
   └── If isSlopExceeded === true:
-        └── Apply spatial updates (DOM style left/top/width/height)
-        └── Sync SpatialTracker geometry
+        └── Apply spatial updates directly to DOM style (style.left / style.top) without layout reflow
         │
         ▼
 [pointerup / pointercancel]
@@ -79,9 +79,10 @@ Every draggable or resizable primitive follows this deterministic lifecycle:
   ├── Remove window listeners
   ├── If isSlopExceeded === true:
   │     └── Commit final coordinates to layout state (onUpdatePosition)
+  │     └── Synchronize SpatialTracker geometry (syncPanelPosition) once on gesture completion
   │     └── Clear drag state
   └── If isSlopExceeded === false:
-        └── Pure tap recognized: focus panel, select tab, or trigger double-tap
+        └── Pure tap recognized: focus panel, select tab, or trigger Tap-to-Arm (togglePanelArm)
 ```
 
 ---
@@ -124,26 +125,50 @@ Exported from `@/toolkit`:
 
 ---
 
-## 7. Toolkit Extended: Touch Mode & 400ms Dock Hold Gating (`/src/toolkit-extended/touch-mode/`)
+## 7. Toolkit Extended: Touch Mode & Armed Docking Architecture (`/src/toolkit-extended/touch-mode/`)
 
-To support touchscreens and tablets without compromising desktop precision, Toolkit Extended isolates touch windowing rules in `/src/toolkit-extended/touch-mode/`:
+To support touchscreens and tablets without compromising desktop precision or conflicting with native OS long-press context menus, Toolkit Extended implements the **Armed Docking Mode (Option A + Option B Hybrid)** in `/src/toolkit-extended/touch-mode/`:
 
 ### Touch Mode Invariants
 
-1. **Move vs. Dock Disambiguation**:
-   Dragging anywhere on the top bar or header moves the floating window. It does not trigger docking drop zones.
-2. **400ms Press-and-Hold Docking Gate (`useTouchHoldGesture`)**:
-   Docking drop zones only engage when a user presses and holds a docking handle stationary for 400ms.
-   - If displacement exceeds Touch Slop ($>8\text{px}$) before 400ms elapses, the timer cancels and the gesture locks into standard floating window movement. Docking cannot activate for that gesture.
-   - When 400ms completes, the device dispatches a 40ms vibration pulse (`navigator.vibrate`) and activates workspace docking targets.
-3. **Deterministic Close Hitbox (`TouchSafeCloseButton`)**:
+1. **Move vs. Dock Disambiguation & Move Fallback**:
+   In Touch Mode, dragging anywhere on the header toolbar (including touching directly on the grip handle) starts immediate **window move dragging**. Accidental drags never initiate premature docking or trap the window.
+2. **Armed Docking Mode (WCAG 2.5.7 Compliant single-pointer activation)**:
+   Docking is initiated through an explicit, zero-latency 2-step flow that completely eliminates the 400ms hold timer conflict with OS-native long-press context menus:
+   - **Step I (Tap to Arm)**: Tapping the grip handle (tap, not drag) arms the panel for docking (`onArmDock`), emitting a light haptic tick and illuminating all dockable drop targets (`DropZoneOverlay`, inward core targets, and split dividers) across the entire workspace.
+   - **Step II (Single-Tap Commit or Cancel)**:
+     - Tapping any illuminated drop zone instantly commits the dock into that zone (Option A).
+     - Tapping the grip again, tapping the panel body, clicking the indicator X, or tapping the darkened backdrop cleanly cancels and disarms without mutating layout.
+   - **Step III (Tactile Drag-to-Dock Continuation)**: Dragging the header or grip while armed continues directly into spatial dock-drag (Option B).
+3. **Zero-Deadzone Gesture Handoff (`startImmediate`)**:
+   When `handleGripPointerDown` detects displacement beyond the touch slop threshold, it hands off the active move event to `handlePanelDragStart` with `startImmediate = true`. This bypasses the secondary 8px window deadzone gate, eliminating perceived drag latency and ensuring instant 1-to-1 tracking from pixel 1.
+4. **Self-Drop Release Guard (`armTimestampRef`)**:
+   When arming a panel, the engine records an arm timestamp (`armTimestampRef = Date.now()`). Pointer release events occurring within 150ms of arming are ignored by the window self-drop cancellation listener, preventing the tap that armed the panel from immediately canceling its own armed state.
+5. **Inward Drop Target Illumination (`showInwardZones`)**:
+   During armed mode, inward drop zones on Core panels (`top`, `bottom`, `left`, `right`, `center`) render visible accent boundaries (`border-sky-400/40`) and stack badges (`opacity-75`) without requiring mouse hover, allowing immediate tap-to-dock target selection on touchscreens.
+6. **Deterministic Close Hitbox (`TouchSafeCloseButton`)**:
    Provides an expanded 32–36px touch envelope. If a touch moves beyond Touch Slop prior to release (swiping/flicking across the screen), the close action is discarded.
-4. **Visual Contact Ring (`RadialHoldIndicator`)**:
-   Renders an animated SVG progress circle around the touch contact point during the 400ms countdown.
-5. **Dock-Drag Decoupling**:
-   When the 400ms hold completes, docking drop mode takes precedence. Floating window coordinate updates are suppressed during spatial dock-drag to avoid moving the window element underneath active drop zones.
-6. **Dev Suite Visualizer (`TouchSimulatorOverlay`)**:
-   Simulates touch gestures on desktop displays, rendering an 8px touch slop circle and a live 400ms countdown HUD.
+7. **Visual Contact Ring & Armed Indicator**:
+   When a panel is armed, its floating container pulses with an active sky-blue indicator ring (`ring-2 ring-sky-400 animate-pulse`), and the grip handle lights up.
+8. **Dock-Drag Decoupling**:
+   When armed or during spatial dock-drag, floating window translation listeners are decoupled, preventing the floating window container from translating underneath active drop zones.
+9. **Dev Suite Visualizer (`TouchSimulatorOverlay`)**:
+   Simulates touch gestures on desktop displays, rendering a 38px contact footprint and an 8px touch slop circle. Automatically activates when Touch Mode is toggled on desktop without hardware touch.
+10. **Touch-to-Desktop Teardown Sync (`awe:touch-mode-disabled`)**:
+    When Touch Mode is toggled to OFF, `TouchModeContext` dispatches the `awe:touch-mode-disabled` event on the window. `useWorkspaceState` catches this event and immediately cancels any pending armed panel state (`handleCancelDock('touch-mode-disabled')`), preventing armed indicators or drop target illumination from leaking into desktop mouse mode.
+
+### Desktop Mode vs. Touch Mode Invariant Matrix
+
+The interaction model is governed strictly by the active workspace mode (**Desktop Mode** vs. **Touch Mode**), ensuring seamless behavior on desktop workstations equipped with pen tablets (e.g. Wacom Cintiq) or touchscreens (e.g. Microsoft Surface):
+
+| Action | Desktop Mode (Touch Mode OFF) | Touch Mode (Touch Mode ON) |
+|---|---|---|
+| **Drag Grip Handle** | **Direct Dock Drag** across all devices (`mouse`, `pen`, `touch`). Filtered by device-specific slop (mouse 2px, pen 4px, touch 8px). | If un-armed: falls back to window move drag (`onMoveDragStart`). If armed: live spatial dock drag (`startImmediate: true`). |
+| **Drag Header Toolbar** | Moves floating window | Moves floating window (or docks if armed) |
+| **Click / Tap Grip Handle** | **NEVER ARMS**. Clicking or tapping within slop without dragging is a clean no-op; right-click opens context menu | Arms/disarms panel (`togglePanelArm`), illuminating workspace drop targets |
+| **Tooltip (`getGripTooltip`)** | `"Drag to dock (Right-click for options)"` | `"Armed for docking. Tap to disarm or drag to dock."` or `"Drag to move. Tap to arm docking."` |
+| **Active Slop Gate** | Device-specific (`mouse`: 2px, `pen`: 4px, `touch`: 8px) via `getTouchSlop(e)` | Device-specific (`mouse`: 2px, `pen`: 4px, `touch`: 8px) via `getTouchSlop(e)` |
+| **Pen / Touch Screen on Desktop** | Dragging grip docks immediately; tapping never arms. Header drag moves window. | Tapping grip arms; un-armed drag moves window; armed drag docks. |
 
 ---
 

@@ -34,6 +34,43 @@ export function runPointerSlopSuite() {
     if (getPointerType({ pointerType: 'pen' } as any) !== 'pen') throw new Error('Failed to resolve pen pointerType');
     if (getPointerType({ pointerType: 'mouse' } as any) !== 'mouse') throw new Error('Failed to resolve mouse pointerType');
   });
+
+  it('Enforces Desktop Mode parity: mouse, pen, and touch all trigger direct dock drag without arming', async () => {
+    const { handleGripPointerDown } = await import('../../src/toolkit/PanelHeaders');
+    const panel = { id: 'p1', title: 'Test' } as any;
+
+    for (const pointerType of ['mouse', 'pen', 'touch'] as const) {
+      let dockStarted = false;
+      let moveStarted = false;
+      let armCalled = false;
+
+      const mockEvent = {
+        stopPropagation: () => {},
+        pointerType,
+        clientX: 100,
+        clientY: 100,
+      } as any;
+
+      handleGripPointerDown(
+        mockEvent,
+        panel,
+        () => { dockStarted = true; },
+        () => { moveStarted = true; },
+        () => { armCalled = true; },
+        false
+      );
+
+      if (!dockStarted) {
+        throw new Error(`In desktop mode, ${pointerType} pointer on grip handle must initiate dock drag`);
+      }
+      if (moveStarted) {
+        throw new Error(`In desktop mode, ${pointerType} pointer on grip handle must NOT fall back to move drag`);
+      }
+      if (armCalled) {
+        throw new Error(`In desktop mode, ${pointerType} pointer on grip handle must NEVER arm docking`);
+      }
+    }
+  });
 }
 
 runIfDirect(import.meta.url, runPointerSlopSuite);

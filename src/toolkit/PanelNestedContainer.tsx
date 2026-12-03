@@ -3,7 +3,7 @@ import { Panel } from './types';
 import { PanelHeaderComponent } from './PanelHeaders';
 import { PanelBody } from './PanelBody';
 import PanelWrapper from './PanelWrapper';
-import { useWorkspace } from './WorkspaceContext';
+import { useWorkspaceActions } from './WorkspaceContext';
 import { TabManager, reorderTabArray } from './TabManager';
 import { PanelDragEvent } from './touchSlop';
 
@@ -51,13 +51,21 @@ export const PanelNestedContainer: React.FC<PanelNestedContainerProps> = ({
   onDragStart,
   onDoubleClick,
 }) => {
-  const leftChildren = childPanels.filter((p) => p.zone === 'left');
-  const rightChildren = childPanels.filter((p) => p.zone === 'right');
-  const topChildren = childPanels.filter((p) => p.zone === 'top');
-  const bottomChildren = childPanels.filter((p) => p.zone === 'bottom');
-  const centerChildren = childPanels.filter((p) => p.zone === 'center');
+  const leftChildren: Panel[] = [];
+  const rightChildren: Panel[] = [];
+  const topChildren: Panel[] = [];
+  const bottomChildren: Panel[] = [];
+  const centerChildren: Panel[] = [];
+  for (let i = 0; i < childPanels.length; i++) {
+    const p = childPanels[i];
+    if (p.zone === 'left') leftChildren.push(p);
+    else if (p.zone === 'right') rightChildren.push(p);
+    else if (p.zone === 'top') topChildren.push(p);
+    else if (p.zone === 'bottom') bottomChildren.push(p);
+    else if (p.zone === 'center') centerChildren.push(p);
+  }
 
-  const { actions } = useWorkspace();
+  const actions = useWorkspaceActions();
 
   const handleSelectTab = (tabId: string) => {
     actions.onUpdatePanel?.(panel.id, {

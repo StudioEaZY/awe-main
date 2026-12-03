@@ -247,37 +247,45 @@ globalCommandRegistry.register({
 
 ---
 
-## 7. The 6-Rule Active Context Model (`ActiveContextStore`)
+## 7. The 6-Rule Active Scope Model (`ActiveScopeStore` / `ActiveContextStore`)
 
-The active document context is tracked via `globalActiveContextStore` (`/src/toolkit-extended/context/ActiveContextStore.ts`) following 6 deterministic rules:
+The active entity or document context is tracked via `globalActiveScopeStore` (aliased as `globalActiveContextStore` in `/src/toolkit-extended/context/ActiveContextStore.ts`) following 6 deterministic rules:
 
 1. **User Origin Only**: Only user-initiated selections write context. Programmatic updates, undo/redo, and paste-select do not.
 2. **Single Kind Invariant**: Empty, mixed-kind, or kindless selections are no-ops. Deselecting an item never clears or corrupts the active context.
 3. **Dev Diagnostics**: Every state write is logged in development mode with its origin source (`[ctx] raster → vector (selection)`).
-4. **Viewport Reference Derivation**: Prefer storing a reference to an open viewport (`viewportId`) and deriving its kind dynamically over hardcoding static strings.
-5. **Lazy Recovery**: If a viewport is closed, `get()` lazily recovers to another open viewport, then the workspace default, and finally `undefined`.
+4. **Active Target Derivation**: Prefers storing a reference to an active target (`targetId` / `viewportId`) and deriving its kind dynamically over hardcoding static strings.
+5. **Lazy Recovery**: If an active target closes, `get()` lazily recovers to another open target, then the workspace default, and finally `undefined`.
 6. **Last Write Wins**: The most recent valid write sets the state. No arbitrary precedence tables or timestamp races.
 
 ```typescript
-import { globalActiveContextStore } from '@awe/toolkit-extended';
+import { globalActiveScopeStore } from '@awe/toolkit-extended';
 
-// Viewport click/focus
-globalActiveContextStore.fromViewport({ id: 'viewport-1', kind: 'vector' });
+// Active target click/focus (entity-agnostic: editors, terminals, canvases, dashboards)
+globalActiveScopeStore.fromActiveTarget({ id: 'editor-1', kind: 'code', scopeId: 'doc-1' });
 
-// User selection in Layers / Outliner
-globalActiveContextStore.fromSelection(selectedItems, 'user');
+// Backwards-compatible viewport alias
+globalActiveScopeStore.fromViewport({ id: 'viewport-1', kind: 'vector' });
+
+// User selection in Tree, Inspector, or Outliner
+globalActiveScopeStore.fromSelection(selectedItems, 'user');
 ```
 
 ---
 
-## 8. Action Delegation Provider Pattern (`ActionTargetRegistry`)
+## 8. Open Action Delegation Provider Pattern (`ActionTargetRegistry`)
 
-Global document commands (`Delete`, `Copy`, `Cut`, `Paste`, `Select All`, `Duplicate`) should remain global and dumb. They must not contain panel-specific switch statements.
+Global commands (`Delete`, `Copy`, `Cut`, `Paste`, `Select All`, `Duplicate`, or custom actions like `refresh`, `clear`, `export-csv`) remain global and dumb. They must not contain panel-specific switch statements.
 
-Instead, individual panels register an `IActionTarget`:
+Instead, individual panels register an open capability `IActionTarget`:
 
 ```typescript
 export interface IActionTarget {
+  // Open capability execution
+  executeAction?(actionId: string, payload?: any): boolean | void;
+  canExecuteAction?(actionId: string): boolean;
+
+  // Standard semantic convenience methods
   canDelete?(): boolean;
   delete?(): void;
   canCopy?(): boolean;
@@ -290,6 +298,10 @@ export interface IActionTarget {
   selectAll?(): void;
   canDuplicate?(): boolean;
   duplicate?(): void;
+  canUndo?(): boolean;
+  undo?(): void;
+  canRedo?(): boolean;
+  redo?(): void;
 }
 ```
 

@@ -4,7 +4,7 @@ import React from 'react';
  * Unified pointer and mouse event type for drag, resize, and interaction triggers.
  * Accepts React.PointerEvent and React.MouseEvent interchangeably.
  */
-export type PanelDragEvent = React.PointerEvent<any> | React.MouseEvent<any>;
+export type PanelDragEvent = React.PointerEvent<any> | React.MouseEvent<any> | PointerEvent | MouseEvent;
 
 /**
  * Standard Android-aligned Touch Slop values (in CSS pixels).
@@ -76,6 +76,13 @@ export function hasExceededTouchSlop(
  * Validates that an interaction event is a primary pointer (left mouse button or single touch/pen).
  */
 export function isPrimaryPointer(e: React.PointerEvent<any> | React.MouseEvent<any> | PointerEvent | MouseEvent): boolean {
-  if ('button' in e && e.button !== 0) return false;
+  try {
+    if ('buttons' in e && typeof (e as MouseEvent).buttons === 'number' && (e as MouseEvent).buttons !== 0) {
+      return ((e as MouseEvent).buttons & 1) === 1;
+    }
+    if ('button' in e && (e as MouseEvent).button !== 0 && (e as MouseEvent).button !== -1) return false;
+  } catch {
+    // Graceful fallback for synthetic or proxied event objects
+  }
   return true;
 }

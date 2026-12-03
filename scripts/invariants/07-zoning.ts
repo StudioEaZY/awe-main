@@ -1,7 +1,7 @@
 import { it, suiteHeader, runIfDirect } from './harness';
 import EaZYZoning from '../../src/toolkit/zoning/EaZYZoning';
 import { globalZoningRegistry, ZoningRegistry } from '../../src/toolkit-extended/zoning';
-import '../../src/toolkit-extended/lab_learn';
+import '../../src/toolkit-extended/labs';
 
 export function runZoningSuite() {
   suiteHeader(7, '1-in-Core + 5-in-Extended Zoning Architecture');

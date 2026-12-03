@@ -1,5 +1,4 @@
 import { Panel, PanelVariant } from './types';
-import { useAweStore } from './AweStore';
 import { EventBus } from './EventBus';
 
 export const globalTabEventBus = new EventBus();
@@ -92,9 +91,6 @@ export class TabManager {
       },
     };
 
-    // Fast-path atomic store update
-    useAweStore.getState().updatePanel(panel.id, updates);
-
     // Call workspace updater if provided
     if (onUpdate) {
       onUpdate(panel.id, updates);
@@ -123,7 +119,6 @@ export class TabManager {
       },
     };
 
-    useAweStore.getState().updatePanel(panel.id, updates);
     globalTabEventBus.publish({
       type: 'tab:changed',
       payload: { panelId: panel.id, activeTabId: tabId },
@@ -167,7 +162,6 @@ export class TabManager {
       },
     };
 
-    useAweStore.getState().updatePanel(panel.id, updates);
     globalTabEventBus.publish({
       type: 'tab:closed',
       payload: { panelId: panel.id, closedTabId: tabId, activeTabId: nextActiveId },
@@ -186,7 +180,8 @@ export class TabManager {
     targetPanel: Panel,
     sourcePanel: Panel,
     onUpdate?: (panelId: string, updates: Partial<Panel>) => void,
-    onCloseSource?: (sourceId: string) => void
+    onCloseSource?: (sourceId: string) => void,
+    targetIndex?: number
   ) {
     const existingTabs = this.getTabs(targetPanel);
     const targetTab: TabItem = existingTabs.length > 0
@@ -219,9 +214,23 @@ export class TabManager {
       },
     };
 
-    const combined = existingTabs.length > 0
-      ? [...existingTabs.filter(t => t.id !== sourcePanel.id), sourceTab]
-      : [targetTab, sourceTab];
+    let combined: TabItem[];
+    if (existingTabs.length > 0) {
+      // Filter out the source if already present, then insert at target index
+      const base = existingTabs.filter(t => t.id !== sourcePanel.id);
+      if (targetIndex !== undefined && targetIndex >= 0 && targetIndex <= base.length) {
+        combined = [...base.slice(0, targetIndex), sourceTab, ...base.slice(targetIndex)];
+      } else {
+        combined = [...base, sourceTab];
+      }
+    } else {
+      // New stack: target becomes first tab, source at targetIndex or end
+      if (targetIndex !== undefined && targetIndex === 0) {
+        combined = [sourceTab, targetTab];
+      } else {
+        combined = [targetTab, sourceTab];
+      }
+    }
 
     if (!targetPanel.state) {
       targetPanel.state = {};
@@ -238,7 +247,6 @@ export class TabManager {
       },
     };
 
-    useAweStore.getState().updatePanel(targetPanel.id, updates);
     if (onUpdate) {
       onUpdate(targetPanel.id, updates);
     }

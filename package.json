@@ -28,7 +28,7 @@
     "test:invariants:collapse": "tsx scripts/invariants/16-collapse-engine.ts",
     "test:invariants:controls": "tsx scripts/invariants/17-control-ownership.ts",
     "test:invariants:animations": "tsx scripts/invariants/18-leaf-animations.ts",
-    "test:unslop": "python3 tools/unslop/scripts/banned_phrase_scan.py AGENTS.md && python3 tools/unslop/scripts/banned_phrase_scan.py docs/TOOLKIT_ARCHITECTURE.md && python3 tools/unslop/scripts/banned_phrase_scan.py docs/UBIQUITOUS_LANGUAGE.md",
+    "test:unslop": "tsx scripts/run-unslop.ts",
     "test": "tsx scripts/verify-architecture.ts && tsx scripts/test-engine-invariants.ts && npm run test:unslop",
     "lint": "tsx scripts/verify-architecture.ts && tsx scripts/test-engine-invariants.ts && npm run test:unslop && tsc --noEmit"
   },
