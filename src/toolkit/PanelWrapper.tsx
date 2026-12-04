@@ -142,6 +142,13 @@ function PanelWrapperInner({
             ? "horizontal"
             : "vertical"
       ) as 'vertical' | 'horizontal',
+      suggestedOrientation: (
+        panel.zone === 'top' || panel.zone === 'bottom'
+          ? 'row'
+          : panel.zone === 'left' || panel.zone === 'right'
+            ? 'col'
+            : undefined
+      ) as 'row' | 'col' | undefined,
       publish: (type: string, payload?: any) => {
         eventBus.publish({ type, payload, sourcePanelId: panel.id });
       },
@@ -208,8 +215,15 @@ function PanelWrapperInner({
           : "w-full";
 
   const category = globalPanelRegistry.getCategory(panel.type);
-  const childPanels = useWorkspace().panels.filter((p) => !p.floatingPos && p.parentId === panel.id);
-  const { actions, draggedPanel, zoningMode } = useWorkspace();
+  const { actions, draggedPanel, zoningMode, layoutEngine, panels: allWorkspacePanels } = useWorkspace();
+  const childPanels = allWorkspacePanels.filter((p) => !p.floatingPos && p.parentId === panel.id);
+  const isAppFrame = panel.variant === 'app-frame' || panel.type === 'app-frame';
+  const isSeamCluster = Boolean(panel.state?.isSeamCluster);
+  const isWindowRole = !isSeamCluster && panel.variant === 'window';
+  const isCoreRole = !isAppFrame && !isSeamCluster && panel.variant === 'core';
+  const isCirclePanel = Boolean(panel.state?.shape === 'circle' || panel.state?.isCircle);
+  const keepCustomCircleWhenDocked = isCirclePanel && panel.state?.dockedBehavior === 'keep-custom';
+  const useCustomCircleLayout = isCirclePanel && (isFloatingOffset || keepCustomCircleWhenDocked);
 
   const isGroupingCategory = useMemo(() => {
     // Window panel role is an explicit grouping container across all modes
@@ -229,43 +243,6 @@ function PanelWrapperInner({
   const hideOriginalContent = Boolean(
     (panel.state?.hideOriginalOnGroup || panel.variant === 'window') && childPanels.length > 0
   );
-
-  const renderInnerContent = () => {
-    if (isGroupingCategory && childPanels.length > 0) {
-      return (
-        <PanelNestedContainer
-          panel={panel}
-          category={category}
-          childPanels={childPanels}
-          draggedPanel={draggedPanel}
-          hideOriginalContent={hideOriginalContent}
-          headerLayout={headerLayout}
-          isFloating={isFloatingOffset}
-          isFocused={isFocused}
-          Component={Component}
-          children={children}
-          onClose={onClose}
-          onUndock={actions.onUndockPanel}
-          onToggleFullScreen={actions.onToggleFullScreen}
-          onToggleCollapse={actions.onToggleCollapse}
-          onPopout={actions.onPopout}
-          onDragStart={actions.onPanelDragStart}
-          onDoubleClick={handleDoubleTabClick}
-        />
-      );
-    }
-
-    return (
-      <PanelBody
-        panel={panel}
-        Component={Component}
-        allowInwardDocking={isGroupingCategory}
-        draggedPanel={draggedPanel}
-      >
-        {children}
-      </PanelBody>
-    );
-  };
 
   const handleSelectTab = (tabId: string) => {
     actions.onUpdatePanel?.(panel.id, {
@@ -301,6 +278,178 @@ function PanelWrapperInner({
     });
   };
 
+  const renderPanelHeaderStrip = () => (
+    <div
+      data-tab-drop-target={!isAppFrame ? panel.id : undefined}
+      className={`flex shrink-0 w-full h-full ${headerBorderClass}`}
+    >
+      <PanelHeaderComponent
+        panel={panel}
+        isFloating={isFloatingOffset}
+        isCollapsed={panel.isCollapsed || false}
+        isFocused={isFocused}
+        onMoveDragStart={handlePointerDown}
+        onDockDragStart={handlePointerDown}
+        onDoubleClick={handleDoubleTabClick}
+        onUndock={handleUndockClick}
+        onToggleFullScreen={onToggleFullScreen}
+        onPopout={onPopout}
+        toggleCollapse={() =>
+          onToggleCollapse && onToggleCollapse(panel.id)
+        }
+        onClose={onClose}
+        onSelectTab={handleSelectTab}
+        onCloseTab={handleCloseTab}
+        onReorderTabs={handleReorderTabs}
+        headerLayout={headerLayout}
+        minimalControls={zoningMode === 'eazy' || panel.state?.minimalControls}
+        onContextMenu={(e) => actions.onPanelContextMenu?.(e, panel)}
+        onArmDock={actions.onArmDock}
+        isArmed={Boolean(draggedPanel && draggedPanel.id === panel.id)}
+      />
+    </div>
+  );
+
+  const renderInnerContent = () => {
+    if (isSeamCluster) {
+      if (layoutEngine?.renderContainer) {
+        const renderedCluster = layoutEngine.renderContainer({
+          containerId: panel.id,
+          panel,
+          panels: allWorkspacePanels,
+          childPanels,
+          hideOriginalContent: true,
+          hasSubheaderRow: false,
+          callbacks: {
+            onClose,
+            onUndock: actions.onUndockPanel,
+            onToggleFullScreen: actions.onToggleFullScreen,
+            onToggleCollapse: actions.onToggleCollapse,
+            onPopout: actions.onPopout,
+            onDragStart: actions.onPanelDragStart,
+          },
+        });
+        if (renderedCluster !== null && renderedCluster !== undefined) {
+          return renderedCluster as React.ReactNode;
+        }
+      }
+
+      return (
+        <div className="flex-1 w-full h-full flex min-w-0 min-h-0 gap-1">
+          {childPanels.map((cp) => (
+            <div key={cp.id} className="flex-1 min-w-0 min-h-0 flex">
+              <PanelWrapper
+                panel={cp}
+                onClose={onClose}
+                onUndock={actions.onUndockPanel}
+                onToggleFullScreen={onToggleFullScreen}
+                onToggleCollapse={onToggleCollapse}
+                onPopout={onPopout}
+                onDragStart={actions.onPanelDragStart}
+              />
+            </div>
+          ))}
+        </div>
+      );
+    }
+
+    if (isGroupingCategory && childPanels.length > 0) {
+      return (
+        <PanelNestedContainer
+          panel={panel}
+          category={category}
+          childPanels={childPanels}
+          draggedPanel={draggedPanel}
+          hideOriginalContent={hideOriginalContent}
+          headerLayout={headerLayout}
+          isFloating={isFloatingOffset}
+          isFocused={isFocused}
+          Component={Component}
+          children={children}
+          renderSubheaderCell={isCoreRole ? renderPanelHeaderStrip : undefined}
+          onClose={onClose}
+          onUndock={actions.onUndockPanel}
+          onToggleFullScreen={actions.onToggleFullScreen}
+          onToggleCollapse={actions.onToggleCollapse}
+          onPopout={actions.onPopout}
+          onDragStart={actions.onPanelDragStart}
+          onDoubleClick={handleDoubleTabClick}
+        />
+      );
+    }
+
+    if (!useCustomCircleLayout && !isAppFrame && layoutEngine?.renderContainer) {
+      const rendered = layoutEngine.renderContainer({
+        containerId: panel.id,
+        panel,
+        panels: allWorkspacePanels,
+        childPanels,
+        hideOriginalContent: isWindowRole,
+        hasSubheaderRow: isCoreRole,
+        renderSubheaderCell: isCoreRole ? renderPanelHeaderStrip : undefined,
+        renderSelfBodyCell: isWindowRole
+          ? () => (
+              <div className="flex-1 w-full h-full flex items-center justify-center text-[11px] font-mono text-neutral-400/70 select-none pointer-events-none">
+                Empty Group Window — Drop panels inside
+              </div>
+            )
+          : () => (
+              <PanelBody
+                panel={panel}
+                Component={Component}
+                allowInwardDocking={isGroupingCategory}
+                draggedPanel={draggedPanel}
+                isFloating={isFloatingOffset}
+              >
+                {children}
+              </PanelBody>
+            ),
+        callbacks: {
+          onClose,
+          onUndock: actions.onUndockPanel,
+          onToggleFullScreen: actions.onToggleFullScreen,
+          onToggleCollapse: actions.onToggleCollapse,
+          onPopout: actions.onPopout,
+          onDragStart: actions.onPanelDragStart,
+        },
+      });
+      if (rendered !== null && rendered !== undefined) {
+        return rendered as React.ReactNode;
+      }
+    }
+
+    if (isWindowRole) {
+      return (
+        <div className="flex-1 w-full h-full flex items-center justify-center text-[11px] font-mono text-neutral-400/70 select-none pointer-events-none">
+          Empty Group Window — Drop panels inside
+        </div>
+      );
+    }
+
+    const bodyElement = (
+      <PanelBody
+        panel={panel}
+        Component={Component}
+        allowInwardDocking={isGroupingCategory}
+        draggedPanel={draggedPanel}
+        isFloating={isFloatingOffset}
+      >
+        {children}
+      </PanelBody>
+    );
+
+    if (isCoreRole) {
+      return (
+        <>
+          <div className="min-h-8 shrink-0 w-full">{renderPanelHeaderStrip()}</div>
+          <div className="flex-1 min-h-0 min-w-0 flex flex-col">{bodyElement}</div>
+        </>
+      );
+    }
+
+    return bodyElement;
+  };
+
   return (
     <PanelContext.Provider value={panelContextValue}>
       <div
@@ -323,19 +472,21 @@ function PanelWrapperInner({
           }
         }}
       >
-        <UpperHeader
-          panel={panel}
-          isFloating={isFloatingOffset}
-          onClose={onClose}
-          onDragStart={handlePointerDown}
-          onDoubleClick={handleDoubleTabClick}
-          onContextMenu={(e) => actions.onPanelContextMenu?.(e, panel)}
-          onUndock={handleUndockClick}
-          onToggleFullScreen={onToggleFullScreen}
-          onPopout={onPopout}
-          onToggleCollapse={() => onToggleCollapse && onToggleCollapse(panel.id)}
-          isCollapsed={panel.isCollapsed}
-        />
+        {!isSeamCluster && (
+          <UpperHeader
+            panel={panel}
+            isFloating={isFloatingOffset}
+            onClose={onClose}
+            onDragStart={handlePointerDown}
+            onDoubleClick={handleDoubleTabClick}
+            onContextMenu={(e) => actions.onPanelContextMenu?.(e, panel)}
+            onUndock={handleUndockClick}
+            onToggleFullScreen={onToggleFullScreen}
+            onPopout={onPopout}
+            onToggleCollapse={() => onToggleCollapse && onToggleCollapse(panel.id)}
+            isCollapsed={panel.isCollapsed}
+          />
+        )}
 
         <div
           style={{
@@ -346,35 +497,38 @@ function PanelWrapperInner({
             minWidth: 0,
           }}
         >
-          {/* Master Lower Header: Header (Tabs) + Subheader (Handles) */}
-          <div
-            className={`flex shrink-0 ${headerBorderClass}`}
-          >
-            <PanelHeaderComponent
-              panel={(isGroupingCategory && childPanels.length > 0 && category === "standard") ? { ...panel, variant: "window" } : panel}
-              isFloating={isFloatingOffset}
-              isCollapsed={panel.isCollapsed || false}
-              isFocused={isFocused}
-              onMoveDragStart={handlePointerDown}
-              onDockDragStart={handlePointerDown}
-              onDoubleClick={handleDoubleTabClick}
-              onUndock={handleUndockClick}
-              onToggleFullScreen={onToggleFullScreen}
-              onPopout={onPopout}
-              toggleCollapse={() =>
-                onToggleCollapse && onToggleCollapse(panel.id)
-              }
-              onClose={onClose}
-              onSelectTab={handleSelectTab}
-              onCloseTab={handleCloseTab}
-              onReorderTabs={handleReorderTabs}
-              headerLayout={headerLayout}
-              minimalControls={zoningMode === 'eazy' || panel.state?.minimalControls}
-              onContextMenu={(e) => actions.onPanelContextMenu?.(e, panel)}
-              onArmDock={actions.onArmDock}
-              isArmed={Boolean(draggedPanel && draggedPanel.id === panel.id)}
-            />
-          </div>
+          {/* Master Lower Header: Rendered outside grid for standard/window (4-zone), inside Row-0 SeamGrid for core (5-zone) */}
+          {!isCoreRole && !isSeamCluster && (
+            <div
+              data-tab-drop-target={!isAppFrame ? panel.id : undefined}
+              className={`flex shrink-0 ${headerBorderClass}`}
+            >
+              <PanelHeaderComponent
+                panel={panel}
+                isFloating={isFloatingOffset}
+                isCollapsed={panel.isCollapsed || false}
+                isFocused={isFocused}
+                onMoveDragStart={handlePointerDown}
+                onDockDragStart={handlePointerDown}
+                onDoubleClick={handleDoubleTabClick}
+                onUndock={handleUndockClick}
+                onToggleFullScreen={onToggleFullScreen}
+                onPopout={onPopout}
+                toggleCollapse={() =>
+                  onToggleCollapse && onToggleCollapse(panel.id)
+                }
+                onClose={onClose}
+                onSelectTab={handleSelectTab}
+                onCloseTab={handleCloseTab}
+                onReorderTabs={handleReorderTabs}
+                headerLayout={headerLayout}
+                minimalControls={zoningMode === 'eazy' || panel.state?.minimalControls}
+                onContextMenu={(e) => actions.onPanelContextMenu?.(e, panel)}
+                onArmDock={actions.onArmDock}
+                isArmed={Boolean(draggedPanel && draggedPanel.id === panel.id)}
+              />
+            </div>
+          )}
 
           {/* Internal Panel Frame */}
           {(!panel.isCollapsed ||
@@ -387,7 +541,7 @@ function PanelWrapperInner({
                 minWidth: 0,
                 position: "relative",
               }}
-              className="bg-white dark:bg-[#151515]"
+              className="bg-white dark:bg-[#151515] flex flex-col"
             >
               {renderInnerContent()}
             </div>

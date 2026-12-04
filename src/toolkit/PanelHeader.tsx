@@ -112,6 +112,7 @@ export const PanelHeader: React.FC<PanelHeaderProps> = ({
 
     return (
       <div
+        data-awe-tab-strip-hotspot={isTab ? panel.id : undefined}
         onClick={onClick}
         onPointerUp={handlePointerUpSingle}
         onDoubleClick={onDoubleClick}
@@ -314,6 +315,7 @@ export const PanelHeader: React.FC<PanelHeaderProps> = ({
   return (
     <div
       ref={stripRef}
+      data-awe-tab-strip-hotspot={panel.id}
       role="tablist"
       aria-orientation={isVertical ? "vertical" : "horizontal"}
       aria-label="Panel tabs"

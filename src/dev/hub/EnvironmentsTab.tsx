@@ -9,6 +9,20 @@ import {
 import { globalSystemRegistry, PanelSystemMode, SYSTEM_DEFINITIONS } from '../../toolkit-extended/labs/system-switcher';
 import { globalZoningRegistry } from '../../toolkit-extended/zoning';
 import { useAweAnimations, AnimationSpeed, AnimationEasing } from '../../toolkit-extended/animations';
+import {
+  DEFAULT_VISUALIZER_IDS,
+  registerDefaultVisualizers,
+} from '../../toolkit-extended/visualizers';
+import {
+  SEAM_EDGE_LINE_VISUALIZER_ID,
+  registerSeamEdgeLineExperiment,
+} from '../../toolkit-extended/labs/experiments';
+import { globalVisualizerRegistry } from '../../toolkit/engine/visualizerRegistry';
+import { DEFAULT_SEAM_DROP_POLICY, SeamDropPolicy } from '../../toolkit/engine/types';
+import {
+  SEAM_PROFILE_IDS,
+  getGlobalSeamProfileRegistry,
+} from '../../toolkit/engine/seamProfiles';
 import { 
   globalPlatformRegistry, 
   PlatformType, 
@@ -33,7 +47,142 @@ export default function EnvironmentsTab({
   const [platformMode, setPlatformMode] = useState<PlatformType>(() => globalPlatformRegistry.getMode());
   const [platformConfig, setPlatformConfig] = useState<PlatformConfig>(() => globalPlatformRegistry.getConfig());
   const [selectedZoningCat, setSelectedZoningCat] = useState<'all' | 'core' | 'operational' | 'template'>('all');
+  const [activeVisualizerIds, setActiveVisualizerIds] = useState<readonly string[]>(() => {
+    registerDefaultVisualizers();
+    registerSeamEdgeLineExperiment(false);
+    return globalVisualizerRegistry.getActiveIds();
+  });
+  const [allowLowH, setAllowLowH] = useState<boolean>(DEFAULT_SEAM_DROP_POLICY.allowFlaggedZones);
+  const [activeProfileId, setActiveProfileId] = useState<string>(SEAM_PROFILE_IDS.SEAM_MOSAIC);
+  const [activeEngineKind, setActiveEngineKind] = useState<'seam-grid' | 'classic-ide'>('seam-grid');
+  const seamProfiles = useMemo(() => getGlobalSeamProfileRegistry().getAll(), []);
   const animations = useAweAnimations();
+
+  useEffect(() => {
+    return globalVisualizerRegistry.subscribe((ids) => {
+      setActiveVisualizerIds([...ids]);
+    });
+  }, []);
+
+  useEffect(() => {
+    const onPolicyChanged = (ev: Event) => {
+      const detail = (ev as CustomEvent<SeamDropPolicy>).detail;
+      if (detail && typeof detail.allowFlaggedZones === 'boolean') {
+        setAllowLowH(detail.allowFlaggedZones);
+      }
+      if (detail?.profileId) {
+        setActiveProfileId(detail.profileId);
+      }
+    };
+    const onProfileChanged = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ profileId?: string; engineId?: string }>).detail;
+      if (detail?.profileId) setActiveProfileId(detail.profileId);
+      if (detail?.engineId === 'awe.engine.classic-ide') setActiveEngineKind('classic-ide');
+      else if (detail?.engineId) setActiveEngineKind('seam-grid');
+    };
+    const onEngineChanged = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ engine?: 'seam-grid' | 'classic-ide'; profileId?: string }>).detail;
+      if (detail?.engine) setActiveEngineKind(detail.engine);
+      if (detail?.profileId) setActiveProfileId(detail.profileId);
+    };
+
+    window.addEventListener('awe:seam-drop-policy-changed', onPolicyChanged);
+    window.addEventListener('awe:seam-profile-changed', onProfileChanged);
+    window.addEventListener('awe:layout-engine-changed', onEngineChanged);
+    window.dispatchEvent(new CustomEvent('awe:seam-drop-policy-query'));
+    window.dispatchEvent(new CustomEvent('awe:seam-profile-query'));
+    window.dispatchEvent(new CustomEvent('awe:layout-engine-query'));
+    return () => {
+      window.removeEventListener('awe:seam-drop-policy-changed', onPolicyChanged);
+      window.removeEventListener('awe:seam-profile-changed', onProfileChanged);
+      window.removeEventListener('awe:layout-engine-changed', onEngineChanged);
+    };
+  }, []);
+
+  const isEdgeLineActive = activeVisualizerIds.includes(SEAM_EDGE_LINE_VISUALIZER_ID);
+  const isBandsActive = activeVisualizerIds.includes(DEFAULT_VISUALIZER_IDS.SEAM_BANDS);
+  const isCompassActive = activeVisualizerIds.includes(DEFAULT_VISUALIZER_IDS.COMPASS_DOCK);
+  const isFlexActive = activeVisualizerIds.includes(DEFAULT_VISUALIZER_IDS.FLEX_SPLIT);
+  const isXRayActive = isEdgeLineActive && isBandsActive;
+
+  const handleSelectVisualizer = (mode: 'bands' | 'edge-line' | 'compass' | 'flex') => {
+    registerDefaultVisualizers();
+    registerSeamEdgeLineExperiment(false);
+    if (mode === 'bands') {
+      globalVisualizerRegistry.setActiveIds([DEFAULT_VISUALIZER_IDS.SEAM_BANDS]);
+    } else if (mode === 'compass') {
+      globalVisualizerRegistry.setActiveIds([DEFAULT_VISUALIZER_IDS.COMPASS_DOCK]);
+    } else if (mode === 'flex') {
+      globalVisualizerRegistry.setActiveIds([DEFAULT_VISUALIZER_IDS.FLEX_SPLIT]);
+    } else {
+      globalVisualizerRegistry.setActiveIds(
+        isXRayActive
+          ? [DEFAULT_VISUALIZER_IDS.SEAM_BANDS, SEAM_EDGE_LINE_VISUALIZER_ID]
+          : [SEAM_EDGE_LINE_VISUALIZER_ID]
+      );
+    }
+  };
+
+  const handleSelectSeamProfile = (profileId: string, preferredVisualizerId?: string) => {
+    registerDefaultVisualizers();
+    registerSeamEdgeLineExperiment(false);
+    setActiveEngineKind('seam-grid');
+    setActiveProfileId(profileId);
+    window.dispatchEvent(
+      new CustomEvent('awe:layout-engine-switch', {
+        detail: {
+          engine: 'seam-grid',
+          profileId,
+          preferredVisualizerId,
+        },
+      })
+    );
+    window.dispatchEvent(
+      new CustomEvent('awe:seam-profile-update', {
+        detail: { profileId },
+      })
+    );
+    if (preferredVisualizerId) {
+      globalVisualizerRegistry.setActiveIds([preferredVisualizerId]);
+    }
+  };
+
+  const handleSelectClassicIdeEngine = () => {
+    registerDefaultVisualizers();
+    setActiveEngineKind('classic-ide');
+    setActiveProfileId('classic-ide');
+    window.dispatchEvent(
+      new CustomEvent('awe:layout-engine-switch', {
+        detail: {
+          engine: 'classic-ide',
+          preferredVisualizerId: DEFAULT_VISUALIZER_IDS.COMPASS_DOCK,
+        },
+      })
+    );
+  };
+
+  const handleToggleXRay = () => {
+    registerDefaultVisualizers();
+    registerSeamEdgeLineExperiment(false);
+    if (isXRayActive) {
+      globalVisualizerRegistry.setActiveIds([SEAM_EDGE_LINE_VISUALIZER_ID]);
+    } else {
+      globalVisualizerRegistry.setActiveIds([
+        DEFAULT_VISUALIZER_IDS.SEAM_BANDS,
+        SEAM_EDGE_LINE_VISUALIZER_ID,
+      ]);
+    }
+  };
+
+  const handleToggleLowH = () => {
+    const nextVal = !allowLowH;
+    setAllowLowH(nextVal);
+    window.dispatchEvent(
+      new CustomEvent('awe:seam-drop-policy-update', {
+        detail: { allowFlaggedZones: nextVal },
+      })
+    );
+  };
 
   useEffect(() => {
     return globalSystemRegistry.subscribe((mode) => {
@@ -224,9 +373,7 @@ export default function EnvironmentsTab({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {[
             { id: 'demo3', name: 'Demo 3: EaZY Zoning & App Frame', tag: 'PRIMARY DEFAULT', isPrimary: true, desc: 'Addressable node-based layout with inward core canvas docking, proportional splitters, and native App Frame shell.' },
-            { id: 'demo1', name: 'Demo 1: Classic IDE Docking', tag: 'Legacy', isPrimary: false, desc: 'Rigid 4-zone peripheral layout (left/right/bottom static columns).' },
-            { id: 'demo2', name: 'Demo 2: Refined UI (Floating Canvas)', tag: 'Canvas', isPrimary: false, desc: 'Canvas-first workspace testing unconstrained floating palettes and spatial collapsing.' },
-            { id: 'demo4', name: 'Demo 4: Injection & Slot Testing Lab', tag: 'Lab', isPrimary: false, desc: 'Test bench validating JSX Children, Descriptor Slot (panel.component), and Registry lookup.' },
+            { id: 'demo1', name: 'Demo 1: Classic IDE Docking', tag: 'Reference', isPrimary: false, desc: 'Classic 5-zone peripheral IDE layout (top/left/right/bottom static rails + center deck).' },
           ].map((demo) => {
             const isCurrent = activeDemo === demo.id;
 
@@ -276,7 +423,157 @@ export default function EnvironmentsTab({
         </div>
       </div>
 
-      {/* SECTION 5: Spatial Fluidity & Transition Engine (.awe-leaf) */}
+      {/* SECTION 5: Docking Engine Profiles, Standalone Adapters & Visualizers */}
+      <div className="space-y-3 pt-4 border-t border-neutral-800">
+        <div className="flex items-center justify-between text-xs">
+          <span className="font-bold text-neutral-200 uppercase tracking-wide flex items-center gap-1.5">
+            <Layers size={14} className="text-purple-400" />
+            <span>Docking Engine, Spatial Profiles & Visualizers</span>
+          </span>
+          <span className="text-[10px] font-mono text-neutral-400">
+            Engine: <strong className="text-sky-400">{activeEngineKind === 'classic-ide' ? 'Classic IDE (Standalone)' : activeProfileId}</strong>
+          </span>
+        </div>
+
+        {/* 1. 5 SeamGrid Rule Profiles + 1 Standalone Zero-SeamGrid Engine */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+          {seamProfiles.map((prof) => {
+            const isSelected = activeEngineKind === 'seam-grid' && activeProfileId === prof.id;
+            return (
+              <button
+                key={prof.id}
+                type="button"
+                onClick={() => handleSelectSeamProfile(prof.id, prof.preferredVisualizerId)}
+                className={`p-2.5 rounded-lg border text-left transition-all ${
+                  isSelected
+                    ? 'border-sky-500 bg-sky-950/35 ring-1 ring-sky-500 text-white'
+                    : 'border-neutral-800 bg-neutral-900/50 hover:border-neutral-700 text-neutral-300'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1 mb-0.5">
+                  <span className="text-xs font-bold truncate">{prof.name}</span>
+                  <span className="text-[9px] font-mono px-1 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 shrink-0">
+                    RULE PROFILE
+                  </span>
+                </div>
+                <div className="text-[10px] text-neutral-400 line-clamp-2">{prof.description}</div>
+              </button>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={handleSelectClassicIdeEngine}
+            className={`p-2.5 rounded-lg border text-left transition-all ${
+              activeEngineKind === 'classic-ide'
+                ? 'border-emerald-500 bg-emerald-950/35 ring-1 ring-emerald-500 text-white'
+                : 'border-neutral-800 bg-neutral-900/50 hover:border-neutral-700 text-neutral-300'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-1 mb-0.5">
+              <span className="text-xs font-bold truncate">Classic IDE (4-Zone Rails)</span>
+              <span className="text-[9px] font-mono px-1 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0">
+                STANDALONE ENGINE
+              </span>
+            </div>
+            <div className="text-[10px] text-neutral-400 line-clamp-2">
+              Zero-SeamGrid LayoutEngineAdapter proving 100% tree-shakeable custom engine swapping.
+            </div>
+          </button>
+        </div>
+
+        {/* 2. Visualizer Override & Composable Rule Toggles */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-3 rounded-lg border border-neutral-800 bg-neutral-900/40">
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-medium text-neutral-400 flex items-center justify-between">
+              <span>Visualizer Override</span>
+              <span className="text-[10px] font-mono text-sky-400">
+                {isXRayActive ? 'Edge Line + X-Ray' : isEdgeLineActive ? 'Edge Line [EXP]' : isCompassActive ? 'Compass' : isFlexActive ? 'Flex Split' : 'Seam Bands'}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              <button
+                type="button"
+                onClick={() => handleSelectVisualizer('bands')}
+                className={`px-2 py-1.5 rounded-md border text-left transition-colors ${
+                  isBandsActive && !isEdgeLineActive
+                    ? 'border-sky-500 bg-sky-950/40 text-white'
+                    : 'border-neutral-800 bg-neutral-900 text-neutral-400 hover:border-neutral-700'
+                }`}
+              >
+                <div className="text-[11px] font-bold truncate">Seam Bands</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectVisualizer('compass')}
+                className={`px-2 py-1.5 rounded-md border text-left transition-colors ${
+                  isCompassActive
+                    ? 'border-sky-500 bg-sky-950/40 text-white'
+                    : 'border-neutral-800 bg-neutral-900 text-neutral-400 hover:border-neutral-700'
+                }`}
+              >
+                <div className="text-[11px] font-bold truncate">Compass</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectVisualizer('flex')}
+                className={`px-2 py-1.5 rounded-md border text-left transition-colors ${
+                  isFlexActive
+                    ? 'border-sky-500 bg-sky-950/40 text-white'
+                    : 'border-neutral-800 bg-neutral-900 text-neutral-400 hover:border-neutral-700'
+                }`}
+              >
+                <div className="text-[11px] font-bold truncate">Flex Split</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectVisualizer('edge-line')}
+                className={`px-2 py-1.5 rounded-md border text-left transition-colors ${
+                  isEdgeLineActive
+                    ? 'border-purple-500 bg-purple-950/40 text-white'
+                    : 'border-neutral-800 bg-neutral-900 text-neutral-400 hover:border-neutral-700'
+                }`}
+              >
+                <div className="text-[11px] font-bold truncate">Edge [EXP]</div>
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-medium text-neutral-400">
+              Composable Rule & Debug Toggles
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={handleToggleXRay}
+                className={`px-2 py-1.5 rounded-md border text-left transition-colors ${
+                  isXRayActive
+                    ? 'border-emerald-500 bg-emerald-950/40 text-white'
+                    : 'border-neutral-800 bg-neutral-900 text-neutral-400 hover:border-neutral-700'
+                }`}
+              >
+                <div className="text-[11px] font-bold truncate">X-Ray: {isXRayActive ? 'ON' : 'OFF'}</div>
+                <div className="text-[9px] text-neutral-400 truncate">Reveal hitboxes</div>
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleLowH}
+                className={`px-2 py-1.5 rounded-md border text-left transition-colors ${
+                  allowLowH
+                    ? 'border-amber-500 bg-amber-950/40 text-white'
+                    : 'border-neutral-800 bg-neutral-900 text-neutral-400 hover:border-neutral-700'
+                }`}
+              >
+                <div className="text-[11px] font-bold truncate">Low-H: {allowLowH ? 'ALLOW' : 'BLOCK'}</div>
+                <div className="text-[9px] text-neutral-400 truncate">&lt;64px seams</div>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* SECTION 6: Spatial Fluidity & Transition Engine (.awe-leaf) */}
       <div className="space-y-2.5 pt-4 border-t border-neutral-800">
         <div className="flex items-center justify-between text-xs">
           <span className="font-bold text-neutral-200 uppercase tracking-wide flex items-center gap-1.5">

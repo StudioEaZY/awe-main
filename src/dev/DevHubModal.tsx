@@ -6,6 +6,7 @@ import {
   DevHubHeader, 
   ShortcutsTab, 
   EnvironmentsTab, 
+  VisualizerDevToolsTab,
   StorageTab 
 } from './hub';
 import { globalPlatformRegistry, PlatformType } from '../toolkit/platform';
@@ -79,6 +80,10 @@ export default function DevHubModal({
               onClose={onClose}
               searchQuery={searchQuery}
             />
+          )}
+
+          {activeTab === 'visualizer' && (
+            <VisualizerDevToolsTab activeDemo={activeDemo} />
           )}
 
           {activeTab === 'docs' && (

@@ -180,7 +180,7 @@ The Toolkit Extended layer includes 3 decoupled panel layout system implementati
 * **Headroom-Aware Title Visibility**: Measures container width against the handle width and window control buttons. If available headroom is less than 50px, the title text is automatically suppressed to prevent clipping.
 * **Zig-Style Orientation Handshake**: Synchronous request-reply event handshake (`awe:panel-orientation-req` -> target body calculates layout metrics -> emits `awe:panel-orientation-ack` with updated dimensions -> container applies new bounds atomically).
 * **Tactile Corner Dot Resize Handle**: Custom 10-dot matrix SVG resize handle (`CornerDotResizeHandle`) providing responsive diagonal grab interaction.
-* **Core & Window Panels**: Classic Titlebar when floating + Subheader with role-mapped grips (`hamburger` for Core, `full-width` for Window).
+* **Core & Window Panels**: Classic Titlebar when floating + Subheader with role-mapped grips (`dots-3x3` for Core, `full-width` for Window).
 
 ### 2. System 2: Decoupled Multi-Tier (`system2-classic`)
 * **Standard Panels**: Traditional two-tier layout: floating `Titlebar` carrying window title and control buttons + docked `Subheader` carrying the compact handle.

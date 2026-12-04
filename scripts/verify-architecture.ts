@@ -252,6 +252,89 @@ for (const file of allEngineFiles) {
 }
 
 // -------------------------------------------------------------
+// CHECK 6: Headless Engine Purity (/src/toolkit/engine/)
+// Rule: src/toolkit/engine/ must remain 100% framework-agnostic (zero React, Zustand, Lucide, Motion).
+// -------------------------------------------------------------
+console.log(`${CYAN}==> Checking Headless Engine Purity (/src/toolkit/engine/)...${RESET}`);
+const ENGINE_DIR = path.resolve(TOOLKIT_DIR, 'engine');
+const engineFiles = getAllFiles(ENGINE_DIR, ['.ts', '.tsx']);
+const forbiddenFrameworks = ['react', 'react-dom', 'zustand', 'lucide-react', 'motion', 'framer-motion'];
+
+for (const file of engineFiles) {
+  if (file.endsWith('.tsx')) {
+    reportError(
+      file,
+      1,
+      'Forbidden .tsx File in Headless Engine',
+      'src/toolkit/engine/ must contain pure TypeScript (.ts) only with zero JSX/React components.'
+    );
+  }
+  const content = fs.readFileSync(file, 'utf-8');
+  const lines = content.split('\n');
+  lines.forEach((lineText, idx) => {
+    const trimmed = lineText.trim();
+    if (trimmed.startsWith('//') || trimmed.startsWith('/*')) return;
+    const match = lineText.match(/(?:import|export)\s+(?:.*?\s+from\s+)?['"]([^'"]+)['"]/);
+    if (!match) return;
+    const pkg = match[1];
+    if (forbiddenFrameworks.some((fw) => pkg === fw || pkg.startsWith(`${fw}/`))) {
+      reportError(
+        file,
+        idx + 1,
+        `Forbidden UI/Framework Import in Headless Engine: "${pkg}"`,
+        'src/toolkit/engine/ must remain strictly framework-agnostic.'
+      );
+    }
+  });
+}
+
+// -------------------------------------------------------------
+// CHECK 7: Tree-Shakeable Engine Inversion (Zero SeamGrid Tax)
+// Rule: Core/Extended UI shells & standalone custom engines must NOT import SeamGrid at runtime.
+// -------------------------------------------------------------
+console.log(`${CYAN}==> Checking Tree-Shakeable Engine Inversion (Zero SeamGrid Tax)...${RESET}`);
+const invertedShellFiles = [
+  path.resolve(TOOLKIT_DIR, 'useWorkspaceState.ts'),
+  path.resolve(TOOLKIT_DIR, 'PanelWrapper.tsx'),
+  path.resolve(TOOLKIT_DIR, 'FloatingWindow.tsx'),
+  path.resolve(TOOLKIT_DIR, 'PanelNestedContainer.tsx'),
+  path.resolve(TOOLKIT_DIR, 'WorkspaceLayout.tsx'),
+  path.resolve(EXTENDED_DIR, 'AppFrame.tsx'),
+  path.resolve(EXTENDED_DIR, 'engines', 'classicIdeEngine.tsx'),
+];
+const forbiddenSeamTargets = new Set([
+  'seamGrid',
+  'seamZoneEngine',
+  'seamRules',
+  'seamProfiles',
+  'workspaceEngine',
+  'SeamGridRenderer',
+  'seamEngineAdapter',
+  'engine',
+]);
+
+for (const file of invertedShellFiles) {
+  if (!fs.existsSync(file)) continue;
+  const rawContent = fs.readFileSync(file, 'utf-8');
+  const stripped = rawContent.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const importRegex = /import\s+(?!type\b)[\s\S]*?from\s+['"]([^'"]+)['"]/g;
+  let m: RegExpExecArray | null;
+  while ((m = importRegex.exec(stripped)) !== null) {
+    const importPath = m[1];
+    const base = path.posix.basename(importPath.replace(/\\/g, '/'));
+    if (forbiddenSeamTargets.has(base)) {
+      const lineNum = rawContent.slice(0, m.index).split('\n').length;
+      reportError(
+        file,
+        lineNum,
+        `Illegal SeamGrid Runtime Import in Engine-Agnostic File: "${importPath}"`,
+        'UI shells and standalone engines must use LayoutEngineAdapter (or `import type`) so unused engines tree-shake completely.'
+      );
+    }
+  }
+}
+
+// -------------------------------------------------------------
 // Summary
 // -------------------------------------------------------------
 if (errorCount > 0) {

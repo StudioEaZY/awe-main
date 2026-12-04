@@ -111,6 +111,7 @@ export const PanelHandle: React.FC<PanelHandleProps> = ({
   };
 
   const isFullWidth = effectiveGripType === "full-width";
+  const isSquareGrip = effectiveGripType === "dots-3x3";
 
   return (
     <div
@@ -130,9 +131,11 @@ export const PanelHandle: React.FC<PanelHandleProps> = ({
           ? isVertical
             ? "h-full w-full py-2 px-0.5"
             : "w-full px-2 py-0.5"
-          : isVertical
-            ? "w-5 py-1"
-            : "px-1.5 py-0.5"
+          : isSquareGrip
+            ? "p-1"
+            : isVertical
+              ? "w-5 py-1"
+              : "px-1.5 py-0.5"
       } ${className}`}
       title={title}
     >

@@ -37,8 +37,8 @@ export function useDemoHotkeys({
     registerDefaultCommands();
     registerLabLearnCommands();
 
-    // Map core variant in Demo 3 to hamburger handle while maintaining toolkit architecture
-    globalGripRegistry.mapVariant('core', 'hamburger');
+    // Map core variant in Demo 3 to 3x3 dotted grid handle
+    globalGripRegistry.mapVariant('core', 'dots-3x3');
     globalContextMenuRegistry.configure({
       defaultVariant: 'standard',
       defaultHeaderVariant: 'unified',

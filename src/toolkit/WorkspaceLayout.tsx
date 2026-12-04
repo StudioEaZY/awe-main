@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState, useEffect, useRef } from 'react';
 import { Panel, ZoneType } from './types';
 import { PanelDragEvent } from './touchSlop';
 import PanelWrapper from './PanelWrapper';
@@ -10,6 +10,18 @@ import { globalPanelRegistry } from './PanelRegistry';
 import { globalCommandRegistry } from './CommandRegistry';
 import EaZYZoning from './zoning/EaZYZoning';
 import { ZoningComponentProps } from './zoning/types';
+import type {
+  ContextualTabTarget,
+  SeamDropPolicy,
+  SeamGrid,
+  SeamZone,
+  ViewLifetimeMode,
+  VisualizerDropResolution,
+} from './engine/types';
+import type { HoveredPanelTarget, LayoutEngineAdapter } from './engine/layoutEngineAdapter';
+import { ViewLifetimeManager } from './engine/viewLifetimeManager';
+import { PersistentViewHost } from './PersistentViewHost';
+import { VisualizerOverlayHost } from './VisualizerOverlayHost';
 
 export interface WorkspaceLayoutProps {
   zoningMode?: string;
@@ -23,6 +35,19 @@ export interface WorkspaceLayoutProps {
   draggedPanel: Panel | null;
   resizingZone?: 'left' | 'right' | 'bottom' | null;
   focusedPanelId: string | null;
+  layoutEngine?: LayoutEngineAdapter;
+  activeProfileId?: string;
+  seamGrids?: Readonly<Record<string, SeamGrid>>;
+  containerLayouts?: Readonly<Record<string, unknown>>;
+  computedSeamZones?: readonly SeamZone[];
+  activeSeamZone?: SeamZone | null;
+  hoveredPanelTarget?: HoveredPanelTarget | null;
+  contextualTabTarget?: ContextualTabTarget | null;
+  visualizerDropResolution?: VisualizerDropResolution | null;
+  pointerPos?: { x: number; y: number } | null;
+  dropPolicy?: SeamDropPolicy;
+  spatialTracker?: SpatialTracker;
+  lifetimeMode?: ViewLifetimeMode;
 
   onStartResizing?: (e: PanelDragEvent, zone: 'left' | 'right' | 'bottom') => void;
   onPanelDragStart: (e: PanelDragEvent, panel: Panel) => void;
@@ -39,6 +64,19 @@ export interface WorkspaceLayoutProps {
   onArmDock?: (panel: Panel | null) => void;
   onUpdatePanel?: (id: string, updates: Partial<Panel>) => void;
   onPanelContextMenu?: (e: React.MouseEvent, panel: Panel) => void;
+  onResizeSeamTrack?: (
+    containerId: string,
+    trackType: 'col' | 'row',
+    seamIdx: number,
+    deltaPx: number,
+    totalAxisPx: number
+  ) => void;
+  onCommitSeamZone?: (zone: SeamZone) => void;
+  onCommitTabStack?: (targetPanelId: string) => void;
+  onSetAppFrameSubheaderVisible?: (visible: boolean) => void;
+  onSetDropPolicy?: (updates: Partial<SeamDropPolicy>) => void;
+  onSetProfile?: (profileId: string) => void;
+  onPromoteToGroupWindow?: (panelIds: string[], title?: string) => void;
   eventBus?: EventBus;
   
   headerComponent?: React.ReactNode;
@@ -52,12 +90,35 @@ export default function WorkspaceLayout({
   tabPosition,
   defaultTabPosition,
   eventBus: propEventBus,
+  spatialTracker: propSpatialTracker,
+  lifetimeMode = 'geometry-overlay',
   children,
   ...props
 }: WorkspaceLayoutProps) {
+  const rootRef = useRef<HTMLDivElement>(null);
   const [fallbackBus] = useState(() => new EventBus());
   const eventBus = propEventBus || fallbackBus;
-  const [spatialTracker] = useState(() => new SpatialTracker(eventBus));
+  const [fallbackSpatialTracker] = useState(() => new SpatialTracker(eventBus));
+  const spatialTracker = propSpatialTracker || fallbackSpatialTracker;
+  const [viewLifetimeManager] = useState(() => new ViewLifetimeManager(lifetimeMode));
+
+  useEffect(() => {
+    viewLifetimeManager.setMode(lifetimeMode);
+  }, [lifetimeMode, viewLifetimeManager]);
+
+  useEffect(() => {
+    viewLifetimeManager.setRootElement(rootRef.current);
+    const onResize = () => viewLifetimeManager.scheduleSync();
+    window.addEventListener('resize', onResize);
+    const unsubSpatial = eventBus.subscribe('SPATIAL_GEOMETRY_UPDATED', () => {
+      viewLifetimeManager.scheduleSync();
+    });
+    return () => {
+      window.removeEventListener('resize', onResize);
+      unsubSpatial();
+      viewLifetimeManager.dispose();
+    };
+  }, [eventBus, viewLifetimeManager]);
   
   const actions = useMemo(() => ({
     onStartResizing: props.onStartResizing || (() => {}),
@@ -74,6 +135,13 @@ export default function WorkspaceLayout({
     onArmDock: props.onArmDock || (props as any).handleArmDock,
     onUpdatePanel: props.onUpdatePanel,
     onPanelContextMenu: props.onPanelContextMenu,
+    onResizeSeamTrack: props.onResizeSeamTrack,
+    onCommitSeamZone: props.onCommitSeamZone,
+    onCommitTabStack: props.onCommitTabStack,
+    onSetAppFrameSubheaderVisible: props.onSetAppFrameSubheaderVisible,
+    onSetDropPolicy: props.onSetDropPolicy,
+    onSetProfile: props.onSetProfile,
+    onPromoteToGroupWindow: props.onPromoteToGroupWindow,
   }), [
     props.onStartResizing,
     props.onPanelDragStart,
@@ -90,6 +158,13 @@ export default function WorkspaceLayout({
     (props as any).handleArmDock,
     props.onUpdatePanel,
     props.onPanelContextMenu,
+    props.onResizeSeamTrack,
+    props.onCommitSeamZone,
+    props.onCommitTabStack,
+    props.onSetAppFrameSubheaderVisible,
+    props.onSetDropPolicy,
+    props.onSetProfile,
+    props.onPromoteToGroupWindow,
   ]);
 
   const workspaceContextValue = useMemo(() => ({
@@ -98,6 +173,19 @@ export default function WorkspaceLayout({
     eventBus,
     registry: globalPanelRegistry,
     spatialTracker,
+    layoutEngine: props.layoutEngine,
+    activeProfileId: props.activeProfileId,
+    containerLayouts: props.containerLayouts ?? props.seamGrids,
+    seamGrids: props.seamGrids,
+    computedSeamZones: props.computedSeamZones,
+    activeSeamZone: props.activeSeamZone,
+    hoveredPanelTarget: props.hoveredPanelTarget,
+    contextualTabTarget: props.contextualTabTarget,
+    visualizerDropResolution: props.visualizerDropResolution,
+    pointerPos: props.pointerPos,
+    dropPolicy: props.dropPolicy,
+    viewLifetimeManager,
+    lifetimeMode,
     focusPanel: props.onFocusPanel,
     focusedPanelId: props.focusedPanelId,
     draggedPanel: props.draggedPanel,
@@ -109,6 +197,19 @@ export default function WorkspaceLayout({
     defaultTabPosition,
     eventBus,
     spatialTracker,
+    props.layoutEngine,
+    props.activeProfileId,
+    props.containerLayouts,
+    props.seamGrids,
+    props.computedSeamZones,
+    props.activeSeamZone,
+    props.hoveredPanelTarget,
+    props.contextualTabTarget,
+    props.visualizerDropResolution,
+    props.pointerPos,
+    props.dropPolicy,
+    viewLifetimeManager,
+    lifetimeMode,
     props.onFocusPanel,
     props.focusedPanelId,
     props.draggedPanel,
@@ -135,6 +236,7 @@ export default function WorkspaceLayout({
     <WorkspaceActionsContext.Provider value={actions}>
       <WorkspaceContext.Provider value={workspaceContextValue}>
         <div 
+          ref={rootRef}
           className="font-sans select-none bg-neutral-100 dark:bg-[#121212]" 
           data-awe-resizing={Boolean(props.resizingZone)}
           data-awe-dragging={Boolean(props.draggedPanel)}
@@ -178,6 +280,12 @@ export default function WorkspaceLayout({
               onArmDock={props.onArmDock || (props as any).handleArmDock}
             />
           ))}
+
+          {/* DECOUPLED PERSISTENT VIEW LIFETIME HOST (geometry-overlay / portal-pool) */}
+          <PersistentViewHost />
+
+          {/* PLUGGABLE MULTI-VISUALIZER DRAG HUD */}
+          <VisualizerOverlayHost />
 
           {props.footerComponent}
         </div>

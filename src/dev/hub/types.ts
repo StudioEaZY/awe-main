@@ -1,4 +1,4 @@
-export type DevTab = 'shortcuts' | 'demos' | 'docs' | 'storage';
+export type DevTab = 'shortcuts' | 'demos' | 'visualizer' | 'docs' | 'storage';
 
 export interface DevHubModalProps {
   isOpen: boolean;

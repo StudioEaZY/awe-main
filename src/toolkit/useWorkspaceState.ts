@@ -1,6 +1,23 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Panel, Layout, ZoneType } from './types';
 import { EventBus } from './EventBus';
+import { SpatialTracker } from './SpatialTracker';
+import { DEFAULT_SEAM_DROP_POLICY } from './engine/types';
+import type {
+  ContextualTabTarget,
+  Rect,
+  SeamDropPolicy,
+  SeamGrid,
+  SeamZone,
+  ViewLifetimeMode,
+  VisualizerDropResolution,
+} from './engine/types';
+import { globalVisualizerRegistry } from './engine/visualizerRegistry';
+import type {
+  EngineFloatingRootRect,
+  HoveredPanelTarget,
+  LayoutEngineAdapter,
+} from './engine/layoutEngineAdapter';
 import { PanelDragEvent, getTouchSlop, isPrimaryPointer } from './touchSlop';
 import {
   DockCancellationConfig,
@@ -51,6 +68,10 @@ export interface WorkspaceStateOptions {
   dockCancellationConfig?: DockCancellationConfig;
   persistenceAdapter?: WorkspacePersistenceAdapter;
   autoSave?: boolean;
+  lifetimeMode?: ViewLifetimeMode;
+  initialDropPolicy?: Partial<SeamDropPolicy>;
+  /** Opt-in layout engine adapter (e.g. createSeamLayoutEngine or createClassicIdeLayoutEngine). */
+  layoutEngine?: LayoutEngineAdapter;
 }
 
 export function clonePanelSafe(p: Panel): Panel {
@@ -71,6 +92,9 @@ export function useWorkspaceState({
   dockCancellationConfig,
   persistenceAdapter,
   autoSave = true,
+  lifetimeMode = 'geometry-overlay',
+  initialDropPolicy,
+  layoutEngine,
 }: WorkspaceStateOptions) {
   const LOCAL_STORAGE_LAYOUT_KEY = `${storagePrefix}_layouts`;
   const LOCAL_STORAGE_ACTIVE_KEY = `${storagePrefix}_active_layout`;
@@ -78,6 +102,7 @@ export function useWorkspaceState({
 
   const [theme, setTheme] = useState<'light' | 'dark'>('dark');
   const [eventBus] = useState(() => new EventBus());
+  const [spatialTracker] = useState(() => new SpatialTracker(eventBus));
   const [layouts, setLayouts] = useState<Layout[]>(systemLayouts);
   const [activeLayoutId, setActiveLayoutId] = useState<string>(
     defaultActiveLayoutId || (systemLayouts[0] ? systemLayouts[0].id : '')
@@ -87,6 +112,82 @@ export function useWorkspaceState({
   const [panels, setPanels] = useState<Panel[]>(
     systemLayouts[0] ? systemLayouts[0].panels : []
   );
+
+  // Injected LayoutEngineAdapter instance (tree-shakeable: Core never imports SeamGrid directly)
+  const engineRef = useRef<LayoutEngineAdapter | null>(layoutEngine ?? null);
+  const prevEnginePropRef = useRef<LayoutEngineAdapter | undefined>(layoutEngine);
+  if (layoutEngine && engineRef.current !== layoutEngine) {
+    engineRef.current = layoutEngine;
+  }
+
+  const [seamGrids, setSeamGrids] = useState<Readonly<Record<string, SeamGrid>>>(
+    () => (engineRef.current?.getState().containerLayouts ?? {}) as Readonly<Record<string, SeamGrid>>
+  );
+  const [computedSeamZones, setComputedSeamZones] = useState<readonly SeamZone[]>([]);
+  const [activeSeamZone, setActiveSeamZone] = useState<SeamZone | null>(null);
+  const [hoveredPanelTarget, setHoveredPanelTarget] = useState<HoveredPanelTarget | null>(null);
+  const [contextualTabTarget, setContextualTabTarget] = useState<ContextualTabTarget | null>(null);
+  const [visualizerDropResolution, setVisualizerDropResolution] = useState<VisualizerDropResolution | null>(null);
+  const [pointerPos, setPointerPos] = useState<{ x: number; y: number } | null>(null);
+  const [dropPolicy, setDropPolicy] = useState<SeamDropPolicy>(() =>
+    engineRef.current
+      ? { ...engineRef.current.getDropPolicy(), ...initialDropPolicy }
+      : { ...DEFAULT_SEAM_DROP_POLICY, ...initialDropPolicy }
+  );
+  const [activeProfileId, setActiveProfileId] = useState<string>(
+    () => engineRef.current?.getActiveProfileId?.() ?? 'seam-mosaic'
+  );
+
+  const seamGridsRef = useRef<Readonly<Record<string, SeamGrid>>>(seamGrids);
+  seamGridsRef.current = seamGrids;
+  const computedZonesRef = useRef<readonly SeamZone[]>(computedSeamZones);
+  computedZonesRef.current = computedSeamZones;
+  const activeSeamZoneRef = useRef<SeamZone | null>(activeSeamZone);
+  activeSeamZoneRef.current = activeSeamZone;
+  const hoveredPanelTargetRef = useRef<HoveredPanelTarget | null>(hoveredPanelTarget);
+  hoveredPanelTargetRef.current = hoveredPanelTarget;
+  const contextualTabTargetRef = useRef<ContextualTabTarget | null>(contextualTabTarget);
+  contextualTabTargetRef.current = contextualTabTarget;
+  const visualizerDropResolutionRef = useRef<VisualizerDropResolution | null>(visualizerDropResolution);
+  visualizerDropResolutionRef.current = visualizerDropResolution;
+  const dropPolicyRef = useRef<SeamDropPolicy>(dropPolicy);
+  dropPolicyRef.current = dropPolicy;
+  const panelsRef = useRef<Panel[]>(panels);
+  panelsRef.current = panels;
+
+  useEffect(() => {
+    const prevEngine = prevEnginePropRef.current;
+    prevEnginePropRef.current = layoutEngine;
+    engineRef.current = layoutEngine ?? null;
+    if (!layoutEngine) return;
+
+    if (prevEngine !== layoutEngine) {
+      const resetLayouts = layoutEngine.reset(panelsRef.current) as Readonly<Record<string, SeamGrid>>;
+      seamGridsRef.current = resetLayouts;
+      setSeamGrids({ ...resetLayouts });
+      const nextPolicy = layoutEngine.getDropPolicy();
+      setDropPolicy(nextPolicy);
+      dropPolicyRef.current = nextPolicy;
+      const nextProf = layoutEngine.getActiveProfileId?.() ?? 'seam-mosaic';
+      setActiveProfileId(nextProf);
+      setActiveSeamZone(null);
+      setComputedSeamZones([]);
+      setHoveredPanelTarget(null);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('awe:seam-drop-policy-changed', { detail: nextPolicy }));
+        window.dispatchEvent(
+          new CustomEvent('awe:seam-profile-changed', {
+            detail: { profileId: nextProf, engineId: layoutEngine.id },
+          })
+        );
+      }
+      return;
+    }
+
+    const nextLayouts = layoutEngine.syncPanels(panels) as Readonly<Record<string, SeamGrid>>;
+    seamGridsRef.current = nextLayouts;
+    setSeamGrids({ ...nextLayouts });
+  }, [panels, layoutEngine]);
 
   // Split boundaries sizes (derived from config or active layout defaults)
   const initialLeft = defaultSplitSizes?.leftWidth ?? (systemLayouts[0]?.leftWidth ?? 250);
@@ -100,6 +201,8 @@ export function useWorkspaceState({
   // Drag overlay triggers
   const [draggedPanel, setDraggedPanel] = useState<Panel | null>(null);
   const [maxZIndex, setMaxZIndex] = useState<number>(600);
+  const maxZIndexRef = useRef<number>(maxZIndex);
+  maxZIndexRef.current = maxZIndex;
   const [focusedPanelId, setFocusedPanelId] = useState<string | null>(null);
 
   // Active resizer dividers
@@ -160,6 +263,12 @@ export function useWorkspaceState({
         });
 
         setMaxZIndex(currentMaxZ);
+        if (engineRef.current) {
+          const restoredGrids = engineRef.current.reset(normalizedPanels) as Readonly<Record<string, SeamGrid>>;
+          seamGridsRef.current = restoredGrids;
+          setSeamGrids({ ...restoredGrids });
+        }
+        panelsRef.current = normalizedPanels;
         setPanels(normalizedPanels);
         setLeftWidth(snapshot.leftWidth);
         setRightWidth(snapshot.rightWidth);
@@ -210,6 +319,12 @@ export function useWorkspaceState({
       });
       
       setMaxZIndex(currentMaxZ);
+      if (engineRef.current) {
+        const loadedGrids = engineRef.current.reset(pns) as Readonly<Record<string, SeamGrid>>;
+        seamGridsRef.current = loadedGrids;
+        setSeamGrids({ ...loadedGrids });
+      }
+      panelsRef.current = pns;
       setPanels(pns);
       setLeftWidth(match.leftWidth);
       setRightWidth(match.rightWidth);
@@ -513,7 +628,14 @@ export function useWorkspaceState({
   const handleSelectLayout = (id: string) => {
     const match = layouts.find((l) => l.id === id);
     if (match) {
-      setPanels(match.panels);
+      const nextPanels = match.panels.map(clonePanelSafe);
+      if (engineRef.current) {
+        const nextGrids = engineRef.current.reset(nextPanels) as Readonly<Record<string, SeamGrid>>;
+        seamGridsRef.current = nextGrids;
+        setSeamGrids({ ...nextGrids });
+      }
+      panelsRef.current = nextPanels;
+      setPanels(nextPanels);
       setLeftWidth(match.leftWidth);
       setRightWidth(match.rightWidth);
       setBottomHeight(match.bottomHeight);
@@ -553,7 +675,14 @@ export function useWorkspaceState({
 
     if (systemLayouts[0]) {
       const fallback = systemLayouts[0];
-      setPanels(fallback.panels);
+      const nextPanels = fallback.panels.map(clonePanelSafe);
+      if (engineRef.current) {
+        const nextGrids = engineRef.current.reset(nextPanels) as Readonly<Record<string, SeamGrid>>;
+        seamGridsRef.current = nextGrids;
+        setSeamGrids({ ...nextGrids });
+      }
+      panelsRef.current = nextPanels;
+      setPanels(nextPanels);
       setLeftWidth(fallback.leftWidth);
       setRightWidth(fallback.rightWidth);
       setBottomHeight(fallback.bottomHeight);
@@ -574,26 +703,49 @@ export function useWorkspaceState({
       : systemLayouts.find((l) => l.id === defaultActiveLayoutId) || systemLayouts[0];
 
     if (target) {
+      const freshPanels = target.panels.map(clonePanelSafe);
+      if (engineRef.current) {
+        const resetGrids = engineRef.current.reset(freshPanels) as Readonly<Record<string, SeamGrid>>;
+        seamGridsRef.current = resetGrids;
+        setSeamGrids({ ...resetGrids });
+      }
+      panelsRef.current = freshPanels;
       setActiveLayoutId(target.id);
-      setPanels(target.panels.map(clonePanelSafe));
+      setPanels(freshPanels);
       setLeftWidth(target.leftWidth);
       setRightWidth(target.rightWidth);
       setBottomHeight(target.bottomHeight);
       setFocusedPanelId(null);
       setDraggedPanel(null);
+      setActiveSeamZone(null);
+      setComputedSeamZones([]);
       setResizingZone(null);
     }
     triggerLog('Layout restored to factory defaults (in-memory, no reload required).', 'success', 'LAYOUT_RESET', { layoutId: target?.id });
   }, [systemLayouts, defaultActiveLayoutId, LOCAL_STORAGE_LAYOUT_KEY, LOCAL_STORAGE_ACTIVE_KEY, persistenceAdapter]);
 
-  // Pre-drag pristine snapshot and active cancellation trigger teardown handles
+  // Pre-drag pristine snapshot (panels + containerLayouts) and active cancellation trigger teardown handles
   const originSnapshotRef = useRef<Panel | null>(null);
+  const originLayoutSnapshotRef = useRef<{
+    panels: Panel[];
+    containerLayouts: Record<string, unknown>;
+    draggedPanelId: string;
+  } | null>(null);
+  const dockDragModeRef = useRef<'drag' | 'armed' | null>(null);
+  const dragGhostMetaRef = useRef<{
+    offsetX: number;
+    offsetY: number;
+    width: number;
+    height: number;
+    x: number;
+    y: number;
+  } | null>(null);
   const activeTriggersCleanupRef = useRef<(() => void) | null>(null);
   const draggedPanelRef = useRef<Panel | null>(null);
   draggedPanelRef.current = draggedPanel;
   const armTimestampRef = useRef<number>(0);
 
-  // Cleanly abort active dock-drag and restore panel to starting geometry
+  // Cleanly abort active dock-drag and restore exact pre-drag panels + container layouts
   const handleCancelDock = useCallback(
     (reason: DockCancelReason = 'user-cancelled') => {
       if (activeTriggersCleanupRef.current) {
@@ -601,11 +753,40 @@ export function useWorkspaceState({
         activeTriggersCleanupRef.current = null;
       }
 
+      const layoutSnap = originLayoutSnapshotRef.current;
       const snapshot = originSnapshotRef.current;
+      originLayoutSnapshotRef.current = null;
       originSnapshotRef.current = null;
-      setDraggedPanel(null);
+      dockDragModeRef.current = null;
+      dragGhostMetaRef.current = null;
+      draggedPanelRef.current = null;
 
-      if (snapshot) {
+      setDraggedPanel(null);
+      setActiveSeamZone(null);
+      setComputedSeamZones([]);
+      setHoveredPanelTarget(null);
+      setContextualTabTarget(null);
+      setVisualizerDropResolution(null);
+      setPointerPos(null);
+      engineRef.current?.setActiveDropTarget?.(null);
+      engineRef.current?.setComputedDropTargets?.([]);
+
+      if (snapshot && typeof document !== 'undefined') {
+        const ghostEl = document.querySelector<HTMLElement>(`[data-panel-id="${snapshot.id}"]`);
+        if (ghostEl) delete ghostEl.dataset.ghostMoving;
+      }
+
+      if (layoutSnap && engineRef.current) {
+        const restoredPanels = layoutSnap.panels.map(clonePanelSafe);
+        const restoredGrids = engineRef.current.reset(
+          restoredPanels,
+          layoutSnap.containerLayouts
+        ) as Readonly<Record<string, SeamGrid>>;
+        panelsRef.current = restoredPanels;
+        seamGridsRef.current = restoredGrids;
+        setPanels(restoredPanels);
+        setSeamGrids({ ...restoredGrids });
+      } else if (snapshot) {
         setPanels((prev) =>
           prev.map((p) => (p.id === snapshot.id ? clonePanelSafe(snapshot) : p))
         );
@@ -640,17 +821,72 @@ export function useWorkspaceState({
     };
   }, []);
 
-  // Auto-disarm any active armed panel when Touch Mode is disabled
+  // Auto-disarm any active armed panel when Touch Mode is disabled & bridge Dev Hub live drop policy updates
   useEffect(() => {
     const handleTouchModeDisabled = () => {
       if (draggedPanelRef.current) {
         handleCancelDock('touch-mode-disabled');
       }
     };
+    const handlePolicyUpdateEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent<Partial<SeamDropPolicy>>).detail;
+      if (detail && typeof detail === 'object' && engineRef.current) {
+        const nextPolicy = engineRef.current.setDropPolicy(detail);
+        setDropPolicy(nextPolicy);
+        dropPolicyRef.current = nextPolicy;
+        window.dispatchEvent(new CustomEvent('awe:seam-drop-policy-changed', { detail: nextPolicy }));
+      }
+    };
+    const handlePolicyQueryEvent = () => {
+      if (!engineRef.current) return;
+      window.dispatchEvent(
+        new CustomEvent('awe:seam-drop-policy-changed', {
+          detail: engineRef.current.getDropPolicy(),
+        })
+      );
+    };
+    const handleProfileUpdateEvent = (ev: Event) => {
+      const profileId = (ev as CustomEvent<{ profileId: string }>).detail?.profileId;
+      if (!profileId || !engineRef.current?.setProfile) return;
+      const res = engineRef.current.setProfile(profileId);
+      if (!res) return;
+      setActiveProfileId(res.profileId);
+      setDropPolicy(res.dropPolicy);
+      dropPolicyRef.current = res.dropPolicy;
+      window.dispatchEvent(new CustomEvent('awe:seam-drop-policy-changed', { detail: res.dropPolicy }));
+      window.dispatchEvent(
+        new CustomEvent('awe:seam-profile-changed', {
+          detail: {
+            profileId: res.profileId,
+            preferredVisualizerId: res.preferredVisualizerId,
+            engineId: engineRef.current.id,
+          },
+        })
+      );
+    };
+    const handleProfileQueryEvent = () => {
+      if (!engineRef.current) return;
+      window.dispatchEvent(
+        new CustomEvent('awe:seam-profile-changed', {
+          detail: {
+            profileId: engineRef.current.getActiveProfileId?.() ?? 'seam-mosaic',
+            engineId: engineRef.current.id,
+          },
+        })
+      );
+    };
     if (typeof window !== 'undefined') {
       window.addEventListener('awe:touch-mode-disabled', handleTouchModeDisabled);
+      window.addEventListener('awe:seam-drop-policy-update', handlePolicyUpdateEvent);
+      window.addEventListener('awe:seam-drop-policy-query', handlePolicyQueryEvent);
+      window.addEventListener('awe:seam-profile-update', handleProfileUpdateEvent);
+      window.addEventListener('awe:seam-profile-query', handleProfileQueryEvent);
       return () => {
         window.removeEventListener('awe:touch-mode-disabled', handleTouchModeDisabled);
+        window.removeEventListener('awe:seam-drop-policy-update', handlePolicyUpdateEvent);
+        window.removeEventListener('awe:seam-drop-policy-query', handlePolicyQueryEvent);
+        window.removeEventListener('awe:seam-profile-update', handleProfileUpdateEvent);
+        window.removeEventListener('awe:seam-profile-query', handleProfileQueryEvent);
       };
     }
   }, [handleCancelDock]);
@@ -664,10 +900,70 @@ export function useWorkspaceState({
     const startY = e.clientY;
     const slop = getTouchSlop(e);
 
-    const initDrag = () => {
+    const initDrag = (pointerX: number, pointerY: number) => {
+      // 1. Atomic snapshot BEFORE mutating layout (supports exact restore on ESC / right-click / empty-space-cancel)
       originSnapshotRef.current = clonePanelSafe(panel);
-      setDraggedPanel(panel);
-      eventBus.publish({ type: 'DOCK_DRAG_START', payload: { panelId: panel.id } });
+      originLayoutSnapshotRef.current = {
+        panels: panelsRef.current.map(clonePanelSafe),
+        containerLayouts: engineRef.current?.captureContainerLayouts() ?? {},
+        draggedPanelId: panel.id,
+      };
+      dockDragModeRef.current = 'drag';
+
+      const domRect =
+        typeof document !== 'undefined'
+          ? document.querySelector<HTMLElement>(`[data-panel-id="${panel.id}"]`)?.getBoundingClientRect() ?? null
+          : null;
+
+      let activePanel: Panel = panel;
+      const isAppFrame = panel.variant === 'app-frame' || panel.type === 'app-frame';
+      const existsInWorkspace = panelsRef.current.some((p) => p.id === panel.id);
+
+      // 2. Prototype-faithful Dock Drag: if currently docked, detach immediately into a live
+      //    floating drag ghost so target SeamGrid tracks reflow BEFORE solving drop seams!
+      if (!isAppFrame && existsInWorkspace && panel.zone !== 'floating' && engineRef.current) {
+        const ghostW = Math.max(240, Math.min(420, Math.round(domRect?.width ?? 320)));
+        const ghostH = Math.max(160, Math.min(320, Math.round(domRect?.height ?? 240)));
+        const offsetX = Math.round(ghostW * 0.35);
+        const offsetY = 20;
+        const winW = typeof window !== 'undefined' ? window.innerWidth : 1280;
+        const winH = typeof window !== 'undefined' ? window.innerHeight : 800;
+        const x = Math.max(16, Math.min(winW - 100, Math.round(pointerX - offsetX)));
+        const y = Math.max(40, Math.min(winH - 80, Math.round(pointerY - offsetY)));
+        const nextZ = Math.min(699, maxZIndexRef.current + 1);
+        setMaxZIndex(nextZ);
+
+        const floated = engineRef.current.floatPanel(
+          panel.id,
+          { x, y, width: ghostW, height: ghostH, zIndex: nextZ },
+          panelsRef.current
+        );
+        if (floated) {
+          panelsRef.current = floated.panels as Panel[];
+          seamGridsRef.current = floated.containerLayouts as Readonly<Record<string, SeamGrid>>;
+          setPanels(floated.panels as Panel[]);
+          setSeamGrids({ ...(floated.containerLayouts as Readonly<Record<string, SeamGrid>>) });
+          const found = (floated.panels as Panel[]).find((p) => p.id === panel.id);
+          if (found) activePanel = found;
+        }
+        dragGhostMetaRef.current = { offsetX, offsetY, width: ghostW, height: ghostH, x, y };
+      } else {
+        const w = panel.floatingPos?.width ?? Math.round(domRect?.width ?? 320);
+        const h = panel.floatingPos?.height ?? Math.round(domRect?.height ?? 240);
+        const offsetX = domRect
+          ? Math.max(16, Math.min(Math.max(16, domRect.width - 16), Math.round(pointerX - domRect.left)))
+          : Math.round(w * 0.35);
+        const offsetY = domRect
+          ? Math.max(8, Math.min(36, Math.round(pointerY - domRect.top)))
+          : 20;
+        const x = panel.floatingPos?.x ?? Math.round(pointerX - offsetX);
+        const y = panel.floatingPos?.y ?? Math.round(pointerY - offsetY);
+        dragGhostMetaRef.current = { offsetX, offsetY, width: w, height: h, x, y };
+      }
+
+      draggedPanelRef.current = activePanel;
+      setDraggedPanel(activePanel);
+      eventBus.publish({ type: 'DOCK_DRAG_START', payload: { panelId: activePanel.id } });
 
       // Tear down any previous cancellation listeners
       if (activeTriggersCleanupRef.current) {
@@ -675,11 +971,15 @@ export function useWorkspaceState({
         activeTriggersCleanupRef.current = null;
       }
 
-      // Initialize cancellation triggers (core defaults + custom developer triggers)
-      const triggers = resolveCancellationTriggers(dockCancellationConfig);
+      // SeamGrid drags extract to a floating ghost under the pointer; disable self-drop cancellation
+      // so edge bands overlapping original bounds never falsely abort the drop.
+      const triggers = resolveCancellationTriggers({
+        ...dockCancellationConfig,
+        cancelOnSelfDrop: false,
+      });
       const cleanups: (() => void)[] = [];
       const context: DockCancellationContext = {
-        draggedPanel: panel,
+        draggedPanel: activePanel,
         originSnapshot: originSnapshotRef.current,
         cancel: (reason) => handleCancelDock(reason),
       };
@@ -703,7 +1003,7 @@ export function useWorkspaceState({
     };
 
     if (startImmediate) {
-      initDrag();
+      initDrag(startX, startY);
       return;
     }
 
@@ -711,7 +1011,7 @@ export function useWorkspaceState({
       const distance = Math.hypot(moveEv.clientX - startX, moveEv.clientY - startY);
       if (distance >= slop) {
         moveEv.preventDefault?.();
-        initDrag();
+        initDrag(moveEv.clientX, moveEv.clientY);
         cleanup();
       }
     };
@@ -743,6 +1043,14 @@ export function useWorkspaceState({
     }
     armTimestampRef.current = Date.now();
     originSnapshotRef.current = clonePanelSafe(panel);
+    originLayoutSnapshotRef.current = {
+      panels: panelsRef.current.map(clonePanelSafe),
+      containerLayouts: engineRef.current?.captureContainerLayouts() ?? {},
+      draggedPanelId: panel.id,
+    };
+    dockDragModeRef.current = 'armed';
+    dragGhostMetaRef.current = null;
+    draggedPanelRef.current = panel;
     setDraggedPanel(panel);
     eventBus.publish({ type: 'DOCK_DRAG_START', payload: { panelId: panel.id } });
 
@@ -924,37 +1232,588 @@ export function useWorkspaceState({
     const w = width || 320;
     const h = height || 250;
 
-    const nextZ = maxZIndex + 1;
+    const nextZ = Math.min(699, maxZIndexRef.current + 1);
     setMaxZIndex(nextZ);
 
-    setPanels((prev) =>
-      prev.map((p) => {
-        if (p.id === id) {
-          // If auto-stack with 1 tab remaining, resolve back to regular panel when floating
-          const resolved = TabManager.resolveSingleTabStackIfFloating(p);
-          return {
-            ...resolved,
-            headerVariant: resolved.headerVariant || p.headerVariant || 'default',
-            zone: 'floating',
-            parentId: undefined,
-            floatingPos: {
-              x,
-              y,
-              width: w,
-              height: h,
-              zIndex: nextZ,
-            },
-          };
-        }
-        return p;
-      })
-    );
+    const prepared = panelsRef.current.map((p) => {
+      if (p.id !== id) return p;
+      const resolved = TabManager.resolveSingleTabStackIfFloating(p);
+      return {
+        ...resolved,
+        headerVariant: resolved.headerVariant || p.headerVariant || 'default',
+      };
+    });
 
-    const p = panels.find((pan) => pan.id === id);
+    if (engineRef.current) {
+      const floated = engineRef.current.floatPanel(
+        id,
+        { x, y, width: w, height: h, zIndex: nextZ },
+        prepared
+      );
+      if (floated) {
+        panelsRef.current = floated.panels as Panel[];
+        seamGridsRef.current = floated.containerLayouts as Readonly<Record<string, SeamGrid>>;
+        setPanels(floated.panels as Panel[]);
+        setSeamGrids({ ...(floated.containerLayouts as Readonly<Record<string, SeamGrid>>) });
+      }
+    } else {
+      const fallbackPanels = prepared.map((p) =>
+        p.id === id
+          ? {
+              ...p,
+              zone: 'floating' as ZoneType,
+              parentId: undefined,
+              floatingPos: { x, y, width: w, height: h, zIndex: nextZ },
+            }
+          : p
+      );
+      panelsRef.current = fallbackPanels;
+      setPanels(fallbackPanels);
+    }
+
+    const p = panelsRef.current.find((pan) => pan.id === id);
     if (p) {
       triggerLog(`Panel "${p.title}" undocked to floating.`, 'info', 'PANEL_UNDOCK', { panelId: id });
     }
   };
+
+  const collectFloatingRootRects = useCallback(
+    (excludePanelId: string | null): EngineFloatingRootRect[] => {
+      const roots: EngineFloatingRootRect[] = [];
+      const currentPanels = panelsRef.current;
+      for (let i = 0; i < currentPanels.length; i++) {
+        const p = currentPanels[i];
+        if (p.zone !== 'floating' || p.parentId) continue;
+        if (excludePanelId && p.id === excludePanelId) continue;
+        const el =
+          typeof document !== 'undefined'
+            ? document.querySelector<HTMLElement>(`[data-panel-id="${p.id}"]`)
+            : null;
+        if (el) {
+          const r = el.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0) {
+            roots.push({
+              panelId: p.id,
+              zIndex: p.floatingPos?.zIndex ?? 600,
+              rect: { x: r.left, y: r.top, width: r.width, height: r.height },
+            });
+            continue;
+          }
+        }
+        if (p.floatingPos) {
+          roots.push({
+            panelId: p.id,
+            zIndex: p.floatingPos.zIndex ?? 600,
+            rect: {
+              x: p.floatingPos.x,
+              y: p.floatingPos.y,
+              width: p.floatingPos.width,
+              height: p.floatingPos.height,
+            },
+          });
+        }
+      }
+      return roots;
+    },
+    []
+  );
+
+  const computeLiveSeamZones = useCallback(
+    (excludePanelId: string | null): SeamZone[] => {
+      if (!engineRef.current) return [];
+      return engineRef.current.computeDropTargets({
+        panels: panelsRef.current,
+        excludePanelId,
+        draggedPanel: draggedPanelRef.current,
+        measureContainer: (panelId: string): Rect | null => {
+          if (typeof document === 'undefined') return null;
+          const el = document.querySelector<HTMLElement>(`[data-panel-id="${panelId}"]`);
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return { x: r.left, y: r.top, width: r.width, height: r.height };
+        },
+      });
+    },
+    []
+  );
+
+  const detectHoveredPanel = useCallback(
+    (px: number, py: number, excludeId: string | null): HoveredPanelTarget | null => {
+      if (typeof document === 'undefined') return null;
+      const currentPanels = panelsRef.current;
+      const floatingRoots = collectFloatingRootRects(excludeId);
+      let topmostFloatId: string | null = null;
+      let highestZ = -1;
+      for (let i = 0; i < floatingRoots.length; i++) {
+        const f = floatingRoots[i];
+        const r = f.rect;
+        if (px >= r.x && px <= r.x + r.width && py >= r.y && py <= r.y + r.height && f.zIndex > highestZ) {
+          highestZ = f.zIndex;
+          topmostFloatId = f.panelId;
+        }
+      }
+
+      const byId = new Map<string, Panel>();
+      for (let i = 0; i < currentPanels.length; i++) {
+        byId.set(currentPanels[i].id, currentPanels[i]);
+      }
+
+      const getDepthAndRoot = (p: Panel): { depth: number; rootId: string } => {
+        let cur: Panel | undefined = p;
+        let rootId = p.id;
+        let depth = 0;
+        while (cur?.parentId && depth < 32) {
+          rootId = cur.parentId;
+          cur = byId.get(cur.parentId);
+          depth++;
+        }
+        return { depth, rootId };
+      };
+
+      let best: { panel: Panel; rect: Rect; depth: number } | null = null;
+      for (let i = 0; i < currentPanels.length; i++) {
+        const panel = currentPanels[i];
+        if (excludeId && panel.id === excludeId) continue;
+        if (panel.state?.isSeamCluster) continue;
+        const el = document.querySelector<HTMLElement>(`[data-panel-id="${panel.id}"]`);
+        if (!el) continue;
+        const dr = el.getBoundingClientRect();
+        if (dr.width < 20 || dr.height < 20) continue;
+        if (px < dr.left || px > dr.left + dr.width || py < dr.top || py > dr.top + dr.height) continue;
+
+        const { depth, rootId } = getDepthAndRoot(panel);
+        if (topmostFloatId && panel.id !== topmostFloatId && rootId !== topmostFloatId) {
+          continue;
+        }
+        if (
+          !best ||
+          depth > best.depth ||
+          (depth === best.depth && dr.width * dr.height < best.rect.width * best.rect.height)
+        ) {
+          best = {
+            panel,
+            rect: { x: dr.left, y: dr.top, width: dr.width, height: dr.height },
+            depth,
+          };
+        }
+      }
+
+      if (!best) return null;
+      const isAppFrame = best.panel.variant === 'app-frame' || best.panel.type === 'app-frame';
+      return {
+        panelId: best.panel.id,
+        title: best.panel.title,
+        rect: best.rect,
+        canTabStack: !isAppFrame && !best.panel.state?.isSeamCluster,
+      };
+    },
+    [collectFloatingRootRects]
+  );
+
+  const detectContextualTabHotspot = useCallback(
+    (
+      px: number,
+      py: number,
+      excludeId: string | null,
+      peeledContainerId?: string | null
+    ): ContextualTabTarget | null => {
+      if (typeof document === 'undefined') return null;
+      const currentPanels = panelsRef.current;
+      const byId = new Map<string, Panel>();
+      for (let i = 0; i < currentPanels.length; i++) byId.set(currentPanels[i].id, currentPanels[i]);
+
+      const floatingRoots = collectFloatingRootRects(excludeId).sort((a, b) => b.zIndex - a.zIndex);
+      let topmostFloatId: string | null = null;
+      for (let i = 0; i < floatingRoots.length; i++) {
+        const r = floatingRoots[i].rect;
+        if (px >= r.x && px <= r.x + r.width && py >= r.y && py <= r.y + r.height) {
+          topmostFloatId = floatingRoots[i].panelId;
+          break;
+        }
+      }
+
+      const getRootId = (p: Panel): string => {
+        let cur: Panel | undefined = p;
+        let rootId = p.id;
+        let guard = 0;
+        while (cur?.parentId && guard < 32) {
+          rootId = cur.parentId;
+          cur = byId.get(cur.parentId);
+          guard++;
+        }
+        return rootId;
+      };
+
+      const PAD_X = 10;
+      const PAD_Y = 8;
+      // Match ONLY actual Tab Strips (when available) and the Panel Handle grip — never the entire titlebar/subheader bar.
+      const candidates = document.querySelectorAll<HTMLElement>(
+        '[data-awe-tab-strip-hotspot], [data-dock-handle="true"]'
+      );
+
+      let bestTarget: ContextualTabTarget | null = null;
+      let bestPriority = -1;
+      let bestDistSq = Infinity;
+
+      for (let i = 0; i < candidates.length; i++) {
+        const el = candidates[i];
+        const panelId = el.dataset.aweTabStripHotspot || el.dataset.panelId;
+        if (!panelId) continue;
+        if (excludeId && panelId === excludeId) continue;
+        if (peeledContainerId && panelId === peeledContainerId) continue;
+
+        const target = byId.get(panelId);
+        if (!target) continue;
+        const isAppFrame = target.variant === 'app-frame' || target.type === 'app-frame';
+        if (isAppFrame || target.state?.isSeamCluster) continue;
+
+        const rootId = getRootId(target);
+        if (topmostFloatId && target.id !== topmostFloatId && rootId !== topmostFloatId) {
+          continue;
+        }
+
+        const r = el.getBoundingClientRect();
+        if (r.width < 6 || r.height < 6) continue;
+        if (
+          px < r.left - PAD_X ||
+          px > r.right + PAD_X ||
+          py < r.top - PAD_Y ||
+          py > r.bottom + PAD_Y
+        ) {
+          continue;
+        }
+
+        const isTabStrip = Boolean(el.dataset.aweTabStripHotspot);
+        const priority = isTabStrip ? 2 : 1;
+        const cx = r.left + r.width / 2;
+        const cy = r.top + r.height / 2;
+        const distSq = (px - cx) * (px - cx) + (py - cy) * (py - cy);
+
+        if (priority > bestPriority || (priority === bestPriority && distSq < bestDistSq)) {
+          const panelEl = document.querySelector<HTMLElement>(`[data-panel-id="${target.id}"]`);
+          const pr = panelEl ? panelEl.getBoundingClientRect() : r;
+          const isAlreadyTabbed = Boolean(
+            target.state?.isTab || (Array.isArray(target.state?.tabs) && target.state.tabs.length > 0)
+          );
+          bestPriority = priority;
+          bestDistSq = distSq;
+          bestTarget = {
+            panelId: target.id,
+            panelTitle: target.title,
+            hotspotKind: isTabStrip ? 'tab-strip' : 'panel-handle',
+            hotspotRect: { x: r.left, y: r.top, width: r.width, height: r.height },
+            panelRect: { x: pr.left, y: pr.top, width: pr.width, height: pr.height },
+            isAlreadyTabbed,
+          };
+        }
+      }
+
+      return bestTarget;
+    },
+    [collectFloatingRootRects]
+  );
+
+  const resolveActiveVisualizerTarget = useCallback(
+    (
+      px: number,
+      py: number,
+      zones: readonly SeamZone[],
+      hovered: HoveredPanelTarget | null,
+      engineHit: SeamZone | null
+    ): VisualizerDropResolution | null => {
+      const activeVisualizers = globalVisualizerRegistry.getActive();
+      for (let i = activeVisualizers.length - 1; i >= 0; i--) {
+        const resolver = activeVisualizers[i].resolvePointerTarget;
+        if (!resolver) continue;
+        const res = resolver({
+          pointerPos: { x: px, y: py },
+          zones,
+          hoveredPanelTarget: hovered,
+          dropPolicy: dropPolicyRef.current,
+          engineHitZone: engineHit,
+        });
+        if (res && res.kind !== 'none') {
+          return res;
+        }
+      }
+      return null;
+    },
+    []
+  );
+
+  const commitSeamZoneDrop = useCallback(
+    (zone: SeamZone, activeDragged: Panel) => {
+      if (activeTriggersCleanupRef.current) {
+        activeTriggersCleanupRef.current();
+        activeTriggersCleanupRef.current = null;
+      }
+
+      if (zone.flagged && !dropPolicyRef.current.allowFlaggedZones) {
+        triggerLog(
+          `Blocked: "${zone.label}" flagged (${zone.flagReason}). Enable "Allow Low-H" in policy to dock.`,
+          'warn',
+          'DOCK_CANCEL',
+          { panelId: activeDragged.id, zoneKey: zone.key }
+        );
+        handleCancelDock('flagged-zone-blocked');
+        return;
+      }
+
+      originSnapshotRef.current = null;
+      originLayoutSnapshotRef.current = null;
+      dockDragModeRef.current = null;
+      dragGhostMetaRef.current = null;
+      draggedPanelRef.current = null;
+
+      if (typeof document !== 'undefined') {
+        const ghostEl = document.querySelector<HTMLElement>(`[data-panel-id="${activeDragged.id}"]`);
+        if (ghostEl) delete ghostEl.dataset.ghostMoving;
+      }
+
+      const peeledMeta = activeDragged.state?.peeledFrom as { containerId: string; tabId: string } | undefined;
+      let basePanels = [...panelsRef.current];
+      if (peeledMeta) {
+        basePanels = basePanels.map((p) =>
+          p.id === peeledMeta.containerId ? TabManager.finalizePeeledStack(p, peeledMeta.tabId) : p
+        );
+      }
+
+      const result = engineRef.current?.dockIntoTarget(activeDragged, zone, basePanels);
+      if (result) {
+        panelsRef.current = result.panels as Panel[];
+        seamGridsRef.current = result.containerLayouts as Readonly<Record<string, SeamGrid>>;
+        setPanels(result.panels as Panel[]);
+        setSeamGrids({ ...(result.containerLayouts as Readonly<Record<string, SeamGrid>>) });
+      }
+
+      triggerLog(
+        `Docked "${activeDragged.title}" across ${zone.spanCount}P (${zone.cellNames.join(' + ')})`,
+        zone.flagged ? 'warn' : 'success',
+        'PANEL_DOCK',
+        {
+          panelId: activeDragged.id,
+          hostPanelId: zone.hostPanelId,
+          side: zone.side,
+          spanCount: zone.spanCount,
+          suggestedOrientation: zone.suggestedOrientation,
+        }
+      );
+
+      setActiveSeamZone(null);
+      setComputedSeamZones([]);
+      setHoveredPanelTarget(null);
+      setContextualTabTarget(null);
+      setVisualizerDropResolution(null);
+      setPointerPos(null);
+      engineRef.current?.setActiveDropTarget?.(null);
+      engineRef.current?.setComputedDropTargets?.([]);
+      setDraggedPanel(null);
+    },
+    [handleCancelDock]
+  );
+
+  const commitTabStack = useCallback(
+    (tabTargetId: string, activeDragged: Panel) => {
+      if (activeTriggersCleanupRef.current) {
+        activeTriggersCleanupRef.current();
+        activeTriggersCleanupRef.current = null;
+      }
+
+      originSnapshotRef.current = null;
+      originLayoutSnapshotRef.current = null;
+      dockDragModeRef.current = null;
+      dragGhostMetaRef.current = null;
+      draggedPanelRef.current = null;
+
+      if (typeof document !== 'undefined') {
+        const ghostEl = document.querySelector<HTMLElement>(`[data-panel-id="${activeDragged.id}"]`);
+        if (ghostEl) delete ghostEl.dataset.ghostMoving;
+      }
+
+      const peeledMeta = activeDragged.state?.peeledFrom as { containerId: string; tabId: string } | undefined;
+      let basePanels = [...panelsRef.current];
+      if (peeledMeta) {
+        basePanels = basePanels.map((p) =>
+          p.id === peeledMeta.containerId ? TabManager.finalizePeeledStack(p, peeledMeta.tabId) : p
+        );
+      }
+
+      const extracted = engineRef.current?.extractPanel(activeDragged.id, basePanels);
+      let nextPanels = extracted ? (extracted.panels as Panel[]) : basePanels;
+      let nextLayouts = extracted ? extracted.containerLayouts : seamGridsRef.current;
+
+      const targetIdx = nextPanels.findIndex((p) => p.id === tabTargetId);
+      if (targetIdx >= 0 && nextPanels[targetIdx].type !== 'app-frame') {
+        const target = nextPanels[targetIdx];
+        const existingTabs = TabManager.getTabs(target);
+        const wasAlreadyTabbed = Boolean(target.state?.isTab || existingTabs.length > 0);
+        const autoPromotedTabStrip =
+          target.state?.autoPromotedTabStrip !== undefined
+            ? target.state.autoPromotedTabStrip
+            : !wasAlreadyTabbed;
+        const targetTab: TabItem =
+          existingTabs.length > 0
+            ? existingTabs[0]
+            : {
+                id: target.id,
+                title: target.title,
+                type: target.type,
+                variant: target.variant,
+                headerVariant: target.headerVariant,
+                closable: true,
+                state: {
+                  ...target.state,
+                  originalVariant: target.variant,
+                  headerVariant: target.headerVariant,
+                },
+              };
+        const draggedTab: TabItem = {
+          id: activeDragged.id,
+          title: activeDragged.title,
+          type: activeDragged.type,
+          variant: activeDragged.variant,
+          headerVariant: activeDragged.headerVariant,
+          closable: true,
+          state: {
+            ...activeDragged.state,
+            peeledFrom: undefined,
+            originalVariant: activeDragged.variant,
+            headerVariant: activeDragged.headerVariant,
+          },
+        };
+        const combinedTabs =
+          existingTabs.length > 0
+            ? [...existingTabs.filter((t) => t.id !== activeDragged.id), draggedTab]
+            : [targetTab, draggedTab];
+
+        nextPanels[targetIdx] = {
+          ...target,
+          state: {
+            ...target.state,
+            isTab: true,
+            isAutoStack: true,
+            autoPromotedTabStrip,
+            pendingAutoResolveOnFloat: target.state?.stackSource === 'manual' ? undefined : true,
+            stackSource: target.state?.stackSource === 'manual' ? 'manual' : 'auto',
+            tabs: combinedTabs,
+            activeTabId: activeDragged.id,
+          },
+        };
+        nextPanels = nextPanels.filter((p) => p.id !== activeDragged.id || p.id === tabTargetId);
+        if (engineRef.current) {
+          nextLayouts = engineRef.current.syncPanels(nextPanels);
+        }
+      }
+
+      panelsRef.current = nextPanels;
+      seamGridsRef.current = nextLayouts as Readonly<Record<string, SeamGrid>>;
+      setPanels(nextPanels);
+      setSeamGrids({ ...(nextLayouts as Readonly<Record<string, SeamGrid>>) });
+
+      triggerLog(
+        `Panel "${activeDragged.title}" stacked into "${tabTargetId}" tabs.`,
+        'success',
+        'PANEL_DOCK',
+        { panelId: activeDragged.id, targetZone: 'center', parentId: tabTargetId }
+      );
+      setActiveSeamZone(null);
+      setComputedSeamZones([]);
+      setHoveredPanelTarget(null);
+      setContextualTabTarget(null);
+      setVisualizerDropResolution(null);
+      setPointerPos(null);
+      engineRef.current?.setActiveDropTarget?.(null);
+      engineRef.current?.setComputedDropTargets?.([]);
+      setDraggedPanel(null);
+    },
+    []
+  );
+
+  const handleCommitSeamZone = useCallback(
+    (zone: SeamZone) => {
+      const active = draggedPanelRef.current;
+      if (!active) return;
+      commitSeamZoneDrop(zone, active);
+    },
+    [commitSeamZoneDrop]
+  );
+
+  const handleCommitTabStack = useCallback(
+    (targetPanelId: string) => {
+      const active = draggedPanelRef.current;
+      if (!active || targetPanelId === active.id) return;
+      commitTabStack(targetPanelId, active);
+    },
+    [commitTabStack]
+  );
+
+  const handleResizeSeamTrack = useCallback(
+    (containerId: string, trackType: 'col' | 'row', seamIdx: number, deltaPx: number, totalAxisPx: number) => {
+      const updated = engineRef.current?.resizeTrack?.(containerId, trackType, seamIdx, deltaPx, totalAxisPx);
+      if (updated && engineRef.current) {
+        const snap = engineRef.current.captureContainerLayouts() as Readonly<Record<string, SeamGrid>>;
+        seamGridsRef.current = snap;
+        setSeamGrids({ ...snap });
+      }
+    },
+    []
+  );
+
+  const handleSetAppFrameSubheaderVisible = useCallback((visible: boolean) => {
+    if (!engineRef.current?.setAppFrameSubheaderVisible) return;
+    const nextGrids = engineRef.current.setAppFrameSubheaderVisible(visible) as Readonly<Record<string, SeamGrid>>;
+    seamGridsRef.current = nextGrids;
+    setSeamGrids({ ...nextGrids });
+  }, []);
+
+  const handleSetDropPolicy = useCallback((updates: Partial<SeamDropPolicy>) => {
+    if (!engineRef.current) return;
+    const nextPolicy = engineRef.current.setDropPolicy(updates);
+    setDropPolicy(nextPolicy);
+    dropPolicyRef.current = nextPolicy;
+  }, []);
+
+  const handleSetProfile = useCallback((profileId: string) => {
+    if (!engineRef.current?.setProfile) return null;
+    const res = engineRef.current.setProfile(profileId);
+    if (!res) return null;
+    setActiveProfileId(res.profileId);
+    setDropPolicy(res.dropPolicy);
+    dropPolicyRef.current = res.dropPolicy;
+    return res;
+  }, []);
+
+  const handlePromoteToGroupWindow = useCallback(
+    (panelIds: string[], title = 'Panel Group') => {
+      const groupId = `window-group-${Date.now()}`;
+      const result = engineRef.current?.promoteToGroupWindow?.(panelIds, groupId, title);
+      if (!result) return;
+      panelsRef.current = result.panels as Panel[];
+      seamGridsRef.current = result.containerLayouts as Readonly<Record<string, SeamGrid>>;
+      setPanels(result.panels as Panel[]);
+      setSeamGrids({ ...(result.containerLayouts as Readonly<Record<string, SeamGrid>>) });
+    },
+    []
+  );
+
+  const serializeWorkspaceDocument = useCallback(() => {
+    return engineRef.current?.serializeDocument?.(activeLayoutId, theme) ?? null;
+  }, [activeLayoutId, theme]);
+
+  const restoreWorkspaceDocument = useCallback((raw: string | unknown) => {
+    const doc = engineRef.current?.restoreFromDocument?.(raw);
+    if (!doc) return false;
+    panelsRef.current = doc.panels as Panel[];
+    setPanels(doc.panels as Panel[]);
+    if (doc.theme === 'light' || doc.theme === 'dark') setTheme(doc.theme);
+    setActiveLayoutId(doc.activeLayoutId);
+    if (engineRef.current) {
+      const nextGrids = engineRef.current.captureContainerLayouts() as Readonly<Record<string, SeamGrid>>;
+      seamGridsRef.current = nextGrids;
+      setSeamGrids({ ...nextGrids });
+    }
+    return true;
+  }, []);
 
   const handleGlobalWindowPointerUp = (e: PointerEvent | MouseEvent) => {
     if (draggedPanel) {
@@ -969,7 +1828,6 @@ export function useWorkspaceState({
         activeTriggersCleanupRef.current = null;
       }
 
-      // Find drop zone beneath the cursor using elementsFromPoint
       const els = typeof document.elementsFromPoint === 'function'
         ? (document.elementsFromPoint(e.clientX, e.clientY) as HTMLElement[])
         : [document.elementFromPoint(e.clientX, e.clientY)].filter(Boolean) as HTMLElement[];
@@ -978,272 +1836,381 @@ export function useWorkspaceState({
       const peeledMeta = draggedPanel.state?.peeledFrom as { containerId: string; tabId: string } | undefined;
       const peeledContainerId = peeledMeta?.containerId;
 
-      // 1. Check if dropped back on self or originating parent container -> Cancel dock cleanly
-      const originSelector = `[data-panel-id="${draggedPanel.id}"], [data-panel-body="${draggedPanel.id}"]${
-        peeledContainerId ? `, [data-panel-id="${peeledContainerId}"], [data-panel-body="${peeledContainerId}"]` : ''
-      }`;
-      const isSelfDrop = Boolean(els.find((el) => el.closest?.(originSelector)));
-      if (isSelfDrop) {
-        handleCancelDock('self-drop');
-        return;
-      }
-
-      if (dropZoneEl) {
-        const parentId = dropZoneEl.dataset.zoneId;
-        const targetZone = (dropZoneEl.dataset.zonePos as ZoneType) || (dropZoneEl.dataset.zone as ZoneType) || 'center';
-
-        // Check if dropped onto own zone
-        if (parentId === draggedPanel.id || (peeledContainerId && parentId === peeledContainerId)) {
+      // 1. Check if dropped back on self or originating parent container ONLY for legacy armed mode
+      //    (SeamGrid grip drags detach into a floating ghost under the cursor and never self-drop cancel)
+      if (dockDragModeRef.current !== 'drag') {
+        const originSelector = `[data-panel-id="${draggedPanel.id}"], [data-panel-body="${draggedPanel.id}"]${
+          peeledContainerId ? `, [data-panel-id="${peeledContainerId}"], [data-panel-body="${peeledContainerId}"]` : ''
+        }`;
+        const isSelfDrop = Boolean(els.find((el) => el.closest?.(originSelector)));
+        if (isSelfDrop) {
           handleCancelDock('self-drop');
           return;
         }
+      }
 
-        // Peripheral overlay zone (e.g. from DropZoneOverlay) without specific parentId
-        if (!parentId) {
-          handleDropToZone(targetZone);
-          return;
-        }
-
-        originSnapshotRef.current = null;
-
-        setPanels((prev) => {
-          let nextPanels = [...prev];
-
-          // 1. If peeled from a stack container, finalize that container
-          if (peeledMeta) {
-            nextPanels = nextPanels.map((p) => {
-              if (p.id === peeledMeta.containerId) {
-                return TabManager.finalizePeeledStack(p, peeledMeta.tabId);
-              }
-              return p;
-            });
-          }
-
-          // 2. If targetZone is 'center', stack into parent panel (provided target is not an app-frame root shell)
-          if (targetZone === 'center' && parentId) {
-            const targetIdx = nextPanels.findIndex((p) => p.id === parentId);
-            if (targetIdx >= 0 && nextPanels[targetIdx].type !== 'app-frame') {
-              const target = nextPanels[targetIdx];
-              const existingTabs = TabManager.getTabs(target);
-              const targetTab: TabItem =
-                existingTabs.length > 0
-                  ? existingTabs[0]
-                  : {
-                      id: target.id,
-                      title: target.title,
-                      type: target.type,
-                      variant: target.variant,
-                      headerVariant: target.headerVariant,
-                      closable: true,
-                      state: {
-                        ...target.state,
-                        originalVariant: target.variant,
-                        headerVariant: target.headerVariant,
-                      },
-                    };
-
-              const draggedTab: TabItem = {
-                id: draggedPanel.id,
-                title: draggedPanel.title,
-                type: draggedPanel.type,
-                variant: draggedPanel.variant,
-                headerVariant: draggedPanel.headerVariant,
-                closable: true,
-                state: {
-                  ...draggedPanel.state,
-                  peeledFrom: undefined,
-                  originalVariant: draggedPanel.variant,
-                  headerVariant: draggedPanel.headerVariant,
-                },
-              };
-
-              // Support exact tab insertion index from data-tab-index attribute
-              const rawTabIndex = dropZoneEl?.dataset.tabIndex;
-              const insertionIndex = rawTabIndex !== undefined ? parseInt(rawTabIndex, 10) : undefined;
-              const validInsertionIndex = insertionIndex !== undefined && !isNaN(insertionIndex) ? insertionIndex : undefined;
-
-              let combinedTabs: TabItem[];
-              if (existingTabs.length > 0) {
-                const base = existingTabs.filter((t) => t.id !== draggedPanel.id);
-                if (validInsertionIndex !== undefined && validInsertionIndex >= 0 && validInsertionIndex <= base.length) {
-                  combinedTabs = [...base.slice(0, validInsertionIndex), draggedTab, ...base.slice(validInsertionIndex)];
-                } else {
-                  combinedTabs = [...base, draggedTab];
-                }
-              } else {
-                combinedTabs = [targetTab, draggedTab];
-              }
-
-              nextPanels[targetIdx] = {
-                ...target,
-                state: {
-                  ...target.state,
-                  isTab: true,
-                  isAutoStack: true,
-                  stackSource: target.state?.stackSource === 'manual' ? 'manual' : 'auto',
-                  tabs: combinedTabs,
-                  activeTabId: draggedPanel.id,
-                },
-              };
-
-              // Filter out draggedPanel if it existed as a top-level panel
-              return nextPanels.filter((p) => p.id !== draggedPanel.id || p.id === parentId);
-            }
-          }
-
-          // 3. Inward directional split
-          const others = nextPanels.filter((p) => p.id !== draggedPanel.id);
-          const updatedDragged: Panel = {
-            ...draggedPanel,
-            zone: targetZone,
-            parentId: parentId,
-            floatingPos: undefined,
-            state: {
-              ...draggedPanel.state,
-              peeledFrom: undefined,
-              orientation:
-                draggedPanel.variant === 'core' || draggedPanel.variant === 'window'
-                  ? 'col'
-                  : draggedPanel.state?.lockOrientation
-                  ? draggedPanel.state?.orientation || 'row'
-                  : ['top', 'bottom'].includes(targetZone)
-                  ? 'col'
-                  : draggedPanel.state?.orientation || 'col',
-            },
-          };
-
-          if (targetZone === 'left' || targetZone === 'top') {
-            return [updatedDragged, ...others];
-          } else {
-            return [...others, updatedDragged];
-          }
-        });
-
-        triggerLog(
-          `Panel "${draggedPanel.title}" ${
-            targetZone === 'center' ? 'stacked with' : 'docked inside'
-          } panel (ID: ${parentId}) at ${targetZone.toUpperCase()}.`,
-          'success',
-          'PANEL_DOCK',
-          { panelId: draggedPanel.id, targetZone, parentId }
-        );
-        setDraggedPanel(null);
+      // 2. Legacy peripheral DropZoneOverlay (e.g. Demo 1) without specific parentId
+      if (dropZoneEl && !dropZoneEl.dataset.zoneId) {
+        const targetZone = (dropZoneEl.dataset.zonePos as ZoneType) || (dropZoneEl.dataset.zone as ZoneType) || 'center';
+        originLayoutSnapshotRef.current = null;
+        dockDragModeRef.current = null;
+        dragGhostMetaRef.current = null;
+        setActiveSeamZone(null);
+        setComputedSeamZones([]);
+        setHoveredPanelTarget(null);
+        setPointerPos(null);
+        handleDropToZone(targetZone);
         return;
       }
 
-      // If panel originated from a docked position and was NOT dropped onto a valid spatial drop zone,
-      // cancel dock cleanly and restore to origin (prevents accidental undock on click or miss-drop).
-      const wasDocked = originSnapshotRef.current && originSnapshotRef.current.zone !== 'floating';
-      if (wasDocked) {
+      // 2.5. Contextual Header Tab-Strip / Panel-Handle hotspot ALWAYS takes highest priority
+      //       (preserves auto-floating in center space while converting non-tabbed panels cleanly).
+      const contextualHotspot =
+        detectContextualTabHotspot(e.clientX, e.clientY, draggedPanel.id, peeledContainerId) ??
+        contextualTabTargetRef.current;
+      if (
+        contextualHotspot &&
+        contextualHotspot.panelId !== draggedPanel.id &&
+        contextualHotspot.panelId !== peeledContainerId
+      ) {
+        commitTabStack(contextualHotspot.panelId, draggedPanel);
+        return;
+      }
+
+      // 3. Geometric SeamGrid / Adapter + Interactive Visualizer drop target hit-test
+      const activeZones =
+        computedZonesRef.current.length > 0
+          ? computedZonesRef.current
+          : computeLiveSeamZones(draggedPanel.id);
+      const engineHitZone =
+        engineRef.current?.hitTestDropTarget(
+          e.clientX,
+          e.clientY,
+          activeZones,
+          collectFloatingRootRects(draggedPanel.id)
+        ) ?? null;
+      const bodyTargetForViz = detectHoveredPanel(e.clientX, e.clientY, draggedPanel.id);
+      const vizResolution =
+        resolveActiveVisualizerTarget(
+          e.clientX,
+          e.clientY,
+          activeZones,
+          bodyTargetForViz,
+          engineHitZone
+        ) ?? visualizerDropResolutionRef.current;
+
+      if (vizResolution?.kind === 'zone' && vizResolution.zone) {
+        commitSeamZoneDrop(vizResolution.zone, draggedPanel);
+        return;
+      }
+      if (
+        vizResolution?.kind === 'tab-stack' &&
+        vizResolution.targetPanelId &&
+        vizResolution.targetPanelId !== draggedPanel.id &&
+        vizResolution.targetPanelId !== peeledContainerId
+      ) {
+        commitTabStack(vizResolution.targetPanelId, draggedPanel);
+        return;
+      }
+
+      const hitZone = engineHitZone ?? activeSeamZoneRef.current;
+
+      if (hitZone) {
+        commitSeamZoneDrop(hitZone, draggedPanel);
+        return;
+      }
+
+      // 4. Latent Tab Stacking on Header / Tab Strip (`[data-tab-drop-target]`) OR Center-Body (`tabStackTrigger`)
+      const policy = dropPolicyRef.current;
+      if (policy.tabStackTrigger === 'header-strip' || policy.tabStackTrigger === 'both') {
+        let tabTargetId: string | undefined;
+        for (let i = 0; i < els.length; i++) {
+          const match = els[i].closest?.('[data-tab-drop-target]') as HTMLElement | null;
+          if (match?.dataset.tabDropTarget) {
+            tabTargetId = match.dataset.tabDropTarget;
+            break;
+          }
+        }
+        if (tabTargetId && tabTargetId !== draggedPanel.id && tabTargetId !== peeledContainerId) {
+          commitTabStack(tabTargetId, draggedPanel);
+          return;
+        }
+      }
+
+      if (policy.tabStackTrigger === 'center-body' || policy.tabStackTrigger === 'both') {
+        const bodyTarget =
+          detectHoveredPanel(e.clientX, e.clientY, draggedPanel.id) ?? hoveredPanelTargetRef.current;
+        if (
+          bodyTarget?.canTabStack &&
+          bodyTarget.panelId !== draggedPanel.id &&
+          bodyTarget.panelId !== peeledContainerId
+        ) {
+          commitTabStack(bodyTarget.panelId, draggedPanel);
+          return;
+        }
+      }
+
+      // Released outside any drop target and outside any tab drop target:
+      // Respect SeamDropPolicy ('auto-float' vs 'cancel-to-origin').
+      const originOrigPanel = originLayoutSnapshotRef.current?.panels.find(
+        (p) => p.id === draggedPanel.id
+      );
+      const wasDocked =
+        (originOrigPanel && originOrigPanel.zone !== 'floating') ||
+        (originSnapshotRef.current && originSnapshotRef.current.zone !== 'floating');
+      if (wasDocked && dropPolicyRef.current.emptySpaceBehavior === 'cancel-to-origin') {
         handleCancelDock('empty-space-release');
         return;
       }
 
-      // If panel was already floating, update its floating coordinates
+      const ghostMeta = dragGhostMetaRef.current;
       originSnapshotRef.current = null;
-      const x = Math.max(40, e.clientX - 100);
-      const y = Math.max(50, e.clientY - 12);
-      const nextZ = maxZIndex + 1;
+      originLayoutSnapshotRef.current = null;
+      dockDragModeRef.current = null;
+      dragGhostMetaRef.current = null;
+      draggedPanelRef.current = null;
+
+      if (typeof document !== 'undefined') {
+        const ghostEl = document.querySelector<HTMLElement>(`[data-panel-id="${draggedPanel.id}"]`);
+        if (ghostEl) delete ghostEl.dataset.ghostMoving;
+      }
+
+      const w = ghostMeta?.width ?? draggedPanel.floatingPos?.width ?? 300;
+      const h = ghostMeta?.height ?? draggedPanel.floatingPos?.height ?? 240;
+      const x =
+        ghostMeta?.x ??
+        Math.max(24, Math.min(window.innerWidth - 100, e.clientX - Math.round(w * 0.35)));
+      const y =
+        ghostMeta?.y ??
+        Math.max(44, Math.min(window.innerHeight - 80, e.clientY - 24));
+      const nextZ = Math.min(699, maxZIndexRef.current + 1);
       setMaxZIndex(nextZ);
 
-      setPanels((prev) => {
-        let nextPanels = [...prev];
+      let basePanels = [...panelsRef.current];
+      if (peeledMeta) {
+        basePanels = basePanels.map((p) =>
+          p.id === peeledMeta.containerId ? TabManager.finalizePeeledStack(p, peeledMeta.tabId) : p
+        );
+      }
 
-        // If peeled from a stack, finalize that container
-        if (peeledMeta) {
-          nextPanels = nextPanels.map((p) => {
-            if (p.id === peeledMeta.containerId) {
-              return TabManager.finalizePeeledStack(p, peeledMeta.tabId);
-            }
-            return p;
-          });
+      // Resolve any auto-promoted 1-tab panel returning to float so its tab strip auto-reverts
+      basePanels = basePanels.map((p) =>
+        p.id === draggedPanel.id ? TabManager.resolveSingleTabStackIfFloating(p) : p
+      );
+
+      const existsInBase = basePanels.some((p) => p.id === draggedPanel.id);
+      if (existsInBase && engineRef.current) {
+        const floated = engineRef.current.floatPanel(
+          draggedPanel.id,
+          { x, y, width: w, height: h, zIndex: nextZ },
+          basePanels
+        );
+        if (floated) {
+          panelsRef.current = floated.panels as Panel[];
+          seamGridsRef.current = floated.containerLayouts as Readonly<Record<string, SeamGrid>>;
+          setPanels(floated.panels as Panel[]);
+          setSeamGrids({ ...(floated.containerLayouts as Readonly<Record<string, SeamGrid>>) });
         }
-
-        const existingIdx = nextPanels.findIndex((p) => p.id === draggedPanel.id);
+      } else {
+        const resolvedDragged = TabManager.resolveSingleTabStackIfFloating(draggedPanel);
         const floatingItem: Panel = {
-          ...draggedPanel,
-          headerVariant: draggedPanel.headerVariant || 'default',
+          ...resolvedDragged,
+          headerVariant: resolvedDragged.headerVariant || 'default',
           zone: 'floating',
           parentId: undefined,
-          floatingPos: {
-            x,
-            y,
-            width: draggedPanel.floatingPos?.width || 320,
-            height: draggedPanel.floatingPos?.height || 250,
-            zIndex: nextZ,
-          },
+          floatingPos: { x, y, width: w, height: h, zIndex: nextZ },
           state: {
-            ...draggedPanel.state,
+            ...resolvedDragged.state,
             peeledFrom: undefined,
           },
         };
-
-        if (existingIdx >= 0) {
-          nextPanels[existingIdx] = floatingItem;
-        } else {
-          nextPanels.push(floatingItem);
+        const nextPanels = existsInBase
+          ? basePanels.map((p) => (p.id === draggedPanel.id ? floatingItem : p))
+          : [...basePanels, floatingItem];
+        panelsRef.current = nextPanels;
+        setPanels(nextPanels);
+        if (engineRef.current) {
+          const synced = engineRef.current.syncPanels(nextPanels) as Readonly<Record<string, SeamGrid>>;
+          seamGridsRef.current = synced;
+          setSeamGrids({ ...synced });
         }
+      }
 
-        return nextPanels;
-      });
-
-      triggerLog(`Floating panel "${draggedPanel.title}" moved to (${x}, ${y}).`, 'info', 'RESIZE', { panelId: draggedPanel.id, x, y });
+      triggerLog(`Panel "${draggedPanel.title}" floated at (${x}, ${y}).`, 'info', 'PANEL_UNDOCK', { panelId: draggedPanel.id, x, y });
+      setActiveSeamZone(null);
+      setComputedSeamZones([]);
+      setHoveredPanelTarget(null);
+      setContextualTabTarget(null);
+      setVisualizerDropResolution(null);
+      setPointerPos(null);
+      engineRef.current?.setActiveDropTarget?.(null);
+      engineRef.current?.setComputedDropTargets?.([]);
       setDraggedPanel(null);
     }
   };
 
   useEffect(() => {
-    if (draggedPanel) {
-      window.addEventListener('pointerup', handleGlobalWindowPointerUp);
-      window.addEventListener('pointercancel', handleGlobalWindowPointerUp);
+    if (!draggedPanel) {
+      setActiveSeamZone(null);
+      setComputedSeamZones([]);
+      setHoveredPanelTarget(null);
+      setContextualTabTarget(null);
+      setVisualizerDropResolution(null);
+      setPointerPos(null);
+      engineRef.current?.setActiveDropTarget?.(null);
+      engineRef.current?.setComputedDropTargets?.([]);
+      return;
     }
+
+    let rafCancelled = false;
+    const refreshZones = () => {
+      if (rafCancelled) return;
+      const zones = computeLiveSeamZones(draggedPanel.id);
+      computedZonesRef.current = zones;
+      setComputedSeamZones(zones);
+      engineRef.current?.setComputedDropTargets?.(zones);
+    };
+
+    const rafId = window.requestAnimationFrame(refreshZones);
+
+    const handleMove = (ev: PointerEvent) => {
+      if (dockDragModeRef.current === 'drag' && dragGhostMetaRef.current) {
+        const meta = dragGhostMetaRef.current;
+        const nextX = Math.max(12, Math.min(window.innerWidth - 100, Math.round(ev.clientX - meta.offsetX)));
+        const nextY = Math.max(40, Math.min(window.innerHeight - 60, Math.round(ev.clientY - meta.offsetY)));
+        meta.x = nextX;
+        meta.y = nextY;
+
+        const ghostEl = document.querySelector<HTMLElement>(`[data-panel-id="${draggedPanel.id}"]`);
+        if (ghostEl) {
+          ghostEl.dataset.ghostMoving = '1';
+          ghostEl.style.left = `${nextX}px`;
+          ghostEl.style.top = `${nextY}px`;
+          spatialTracker.syncPanelPosition(draggedPanel.id);
+          eventBus.publish({ type: 'SPATIAL_GEOMETRY_UPDATED', payload: { panelId: draggedPanel.id } });
+        }
+      }
+
+      if (computedZonesRef.current.length === 0) {
+        refreshZones();
+      }
+
+      const peeledContainerId =
+        (draggedPanel.state?.peeledFrom as { containerId?: string } | undefined)?.containerId ?? null;
+      const contextual = detectContextualTabHotspot(
+        ev.clientX,
+        ev.clientY,
+        draggedPanel.id,
+        peeledContainerId
+      );
+      setPointerPos({ x: ev.clientX, y: ev.clientY });
+
+      if (contextual) {
+        setContextualTabTarget(contextual);
+        setHoveredPanelTarget(null);
+        setActiveSeamZone(null);
+        setVisualizerDropResolution(null);
+        engineRef.current?.setActiveDropTarget?.(null);
+        return;
+      }
+
+      setContextualTabTarget(null);
+      const hovered = detectHoveredPanel(ev.clientX, ev.clientY, draggedPanel.id);
+      const engineHit =
+        engineRef.current?.hitTestDropTarget(
+          ev.clientX,
+          ev.clientY,
+          computedZonesRef.current,
+          collectFloatingRootRects(draggedPanel.id)
+        ) ?? null;
+
+      const vizRes = resolveActiveVisualizerTarget(
+        ev.clientX,
+        ev.clientY,
+        computedZonesRef.current,
+        hovered,
+        engineHit
+      );
+
+      setHoveredPanelTarget(hovered);
+      if (vizRes?.kind === 'zone' && vizRes.zone) {
+        setActiveSeamZone(vizRes.zone);
+        setVisualizerDropResolution(vizRes);
+        engineRef.current?.setActiveDropTarget?.(vizRes.zone);
+      } else if (vizRes?.kind === 'tab-stack') {
+        setActiveSeamZone(null);
+        setVisualizerDropResolution(vizRes);
+        engineRef.current?.setActiveDropTarget?.(null);
+      } else {
+        setActiveSeamZone(engineHit);
+        setVisualizerDropResolution(null);
+        engineRef.current?.setActiveDropTarget?.(engineHit);
+      }
+    };
+
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleGlobalWindowPointerUp);
+    window.addEventListener('pointercancel', handleGlobalWindowPointerUp);
     return () => {
+      rafCancelled = true;
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener('pointermove', handleMove);
       window.removeEventListener('pointerup', handleGlobalWindowPointerUp);
       window.removeEventListener('pointercancel', handleGlobalWindowPointerUp);
     };
-  }, [draggedPanel, maxZIndex]);
+  }, [
+    draggedPanel,
+    computeLiveSeamZones,
+    collectFloatingRootRects,
+    detectHoveredPanel,
+    detectContextualTabHotspot,
+    resolveActiveVisualizerTarget,
+    eventBus,
+    spatialTracker,
+  ]);
 
   const handleWindowFocus = (id: string) => {
-    setPanels((prev) => {
-      const floatingList = prev.filter((p) => p.zone === 'floating');
-      const target = floatingList.find((p) => p.id === id);
-      if (!target) return prev;
+    const prev = panelsRef.current;
+    const floatingList = prev.filter((p) => p.zone === 'floating');
+    const target = floatingList.find((p) => p.id === id);
+    if (!target) return;
 
-      // Sort existing floating panels by current zIndex to preserve relative ordering
-      const sortedFloating = [...floatingList].sort(
-        (a, b) => (a.floatingPos?.zIndex || 600) - (b.floatingPos?.zIndex || 600)
-      );
+    // Sort existing floating panels by current zIndex to preserve relative ordering
+    const sortedFloating = [...floatingList].sort(
+      (a, b) => (a.floatingPos?.zIndex || 600) - (b.floatingPos?.zIndex || 600)
+    );
 
-      // If target panel is already the top-most floating panel, no-op to eliminate React churn
-      if (sortedFloating.length > 0 && sortedFloating[sortedFloating.length - 1].id === id) {
-        return prev;
+    // If target panel is already the top-most floating panel, no-op to eliminate React churn
+    if (sortedFloating.length > 0 && sortedFloating[sortedFloating.length - 1].id === id) {
+      return;
+    }
+
+    // Re-index from base 600 upwards, placing target panel at the very top (highest zIndex)
+    const nonTargetFloating = sortedFloating.filter((p) => p.id !== id);
+    let currentZ = 600;
+    const zMap = new Map<string, number>();
+
+    for (const p of nonTargetFloating) {
+      zMap.set(p.id, currentZ++);
+    }
+    // Target panel receives the top-most zIndex in Tier 5 (600 - 699)
+    zMap.set(id, currentZ);
+    setMaxZIndex(currentZ);
+
+    const nextPanels = prev.map((p) => {
+      if (p.zone === 'floating' && p.floatingPos && zMap.has(p.id)) {
+        return {
+          ...p,
+          floatingPos: {
+            ...p.floatingPos,
+            zIndex: zMap.get(p.id)!,
+          },
+        };
       }
-
-      // Re-index from base 600 upwards, placing target panel at the very top (highest zIndex)
-      const nonTargetFloating = sortedFloating.filter((p) => p.id !== id);
-      let currentZ = 600;
-      const zMap = new Map<string, number>();
-
-      for (const p of nonTargetFloating) {
-        zMap.set(p.id, currentZ++);
-      }
-      // Target panel receives the top-most zIndex in Tier 5 (600 - 699)
-      zMap.set(id, currentZ);
-      setMaxZIndex(currentZ);
-
-      return prev.map((p) => {
-        if (p.zone === 'floating' && p.floatingPos && zMap.has(p.id)) {
-          return {
-            ...p,
-            floatingPos: {
-              ...p.floatingPos,
-              zIndex: zMap.get(p.id)!,
-            },
-          };
-        }
-        return p;
-      });
+      return p;
     });
+    panelsRef.current = nextPanels;
+    setPanels(nextPanels);
   };
 
   const handleFocusPanel = (id: string) => {
@@ -1275,14 +2242,26 @@ export function useWorkspaceState({
   };
 
   const handleClosePanel = (id: string) => {
-    const act = panels.find((p) => p.id === id);
-    if (act) {
-      setPanels((prev) => prev.filter((p) => p.id !== id));
-      if (focusedPanelId === id) {
-        setFocusedPanelId(null);
-      }
-      triggerLog(`Closed panel: "${act.title}"`, 'warn', 'PANEL_CLOSE', { panelId: id, title: act.title });
+    const act = panelsRef.current.find((p) => p.id === id);
+    if (!act) return;
+
+    let nextPanels = panelsRef.current.filter((p) => p.id !== id);
+    if (engineRef.current) {
+      const extracted = engineRef.current.extractPanel(id, panelsRef.current);
+      nextPanels = (extracted.panels as Panel[]).filter((p) => p.id !== id);
+      const nextGrids = engineRef.current.reset(
+        nextPanels,
+        extracted.containerLayouts
+      ) as Readonly<Record<string, SeamGrid>>;
+      seamGridsRef.current = nextGrids;
+      setSeamGrids({ ...nextGrids });
     }
+    panelsRef.current = nextPanels;
+    setPanels(nextPanels);
+    if (focusedPanelId === id) {
+      setFocusedPanelId(null);
+    }
+    triggerLog(`Closed panel: "${act.title}"`, 'warn', 'PANEL_CLOSE', { panelId: id, title: act.title });
   };
 
   const handlePopoutPanel = (id: string, width?: number, height?: number) => {
@@ -1446,6 +2425,27 @@ export function useWorkspaceState({
 
   return {
     eventBus,
+    spatialTracker,
+    layoutEngine: engineRef.current ?? undefined,
+    activeProfileId,
+    containerLayouts: seamGrids as Readonly<Record<string, unknown>>,
+    seamGrids,
+    computedSeamZones,
+    activeSeamZone,
+    hoveredPanelTarget,
+    contextualTabTarget,
+    visualizerDropResolution,
+    pointerPos,
+    dropPolicy,
+    handleResizeSeamTrack,
+    handleCommitSeamZone,
+    handleCommitTabStack,
+    handleSetAppFrameSubheaderVisible,
+    handleSetDropPolicy,
+    handleSetProfile,
+    handlePromoteToGroupWindow,
+    serializeWorkspaceDocument,
+    restoreWorkspaceDocument,
     theme,
     setTheme,
     layouts,

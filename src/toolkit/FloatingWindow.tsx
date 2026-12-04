@@ -53,8 +53,9 @@ export default function FloatingWindow({
   onArmDock,
 }: FloatingWindowProps) {
   const windowRef = useRef<HTMLDivElement>(null);
-  const { eventBus, spatialTracker, focusPanel, focusedPanelId, draggedPanel, actions, zoningMode, panels } =
+  const { eventBus, spatialTracker, viewLifetimeManager, focusPanel, focusedPanelId, draggedPanel, actions, zoningMode, panels, layoutEngine } =
     useWorkspace();
+  const isSeamCluster = Boolean(panel.state?.isSeamCluster);
   const isFocused = focusedPanelId === panel.id;
   const isArmed = Boolean(draggedPanel && draggedPanel.id === panel.id);
   const draggedPanelRef = useRef(draggedPanel);
@@ -201,6 +202,8 @@ export default function FloatingWindow({
         if (windowRef.current) {
           windowRef.current.style.left = `${newX}px`;
           windowRef.current.style.top = `${newY}px`;
+          spatialTracker.syncPanelPosition(panel.id);
+          viewLifetimeManager?.syncAllRects();
         }
       }
     }
@@ -216,6 +219,7 @@ export default function FloatingWindow({
         }
         s.isSlopExceeded = true;
         gestureActiveRef.current = true;
+        viewLifetimeManager?.beginInteraction(`floating-resize-${panel.id}`);
         const dir = s.isResizing;
         if (dir) {
           setIsResizing(dir);
@@ -266,6 +270,7 @@ export default function FloatingWindow({
           windowRef.current.style.width = `${newW}px`;
           windowRef.current.style.height = `${newH}px`;
           spatialTracker.syncPanelPosition(panel.id);
+          viewLifetimeManager?.syncAllRects();
         }
       }
     }
@@ -318,6 +323,7 @@ export default function FloatingWindow({
         });
         spatialTracker.syncPanelPosition(panel.id);
       }
+      viewLifetimeManager?.endInteraction(`floating-resize-${panel.id}`);
     }
 
     // Reset drag tracker state
@@ -344,6 +350,7 @@ export default function FloatingWindow({
   useEffect(() => {
     return () => {
       removeGlobalListeners();
+      viewLifetimeManager?.endInteraction(`floating-resize-${panel.id}`);
     };
   }, []);
 
@@ -413,6 +420,7 @@ export default function FloatingWindow({
     if (startImmediate) {
       gestureActiveRef.current = true;
       setIsResizing(direction);
+      viewLifetimeManager?.beginInteraction(`floating-resize-${panel.id}`);
     }
 
     window.addEventListener("pointermove", handleGlobalPointerMove);
@@ -569,7 +577,90 @@ export default function FloatingWindow({
           ? "border-t border-neutral-200 dark:border-neutral-800 w-full"
           : "w-full";
 
+  const isCircle = Boolean(panel.state?.shape === 'circle' || panel.state?.isCircle);
+  const isCoreRole = !isCircle && !isSeamCluster && panel.variant === 'core';
+
+  const renderFloatingHeaderStrip = () => (
+    <div
+      data-tab-drop-target={!isSeamCluster ? panel.id : undefined}
+      className={`flex shrink-0 w-full h-full ${headerBorderClass}`}
+    >
+      <PanelHeaderComponent
+        panel={panel}
+        isFloating={true}
+        isCollapsed={panel.isCollapsed || false}
+        isFocused={isFocused}
+        onMoveDragStart={startDrag}
+        onDockDragStart={(e, override) =>
+          externalDragStart && externalDragStart(e, override || panel)
+        }
+        onDock={onDock}
+        onToggleFullScreen={onToggleFullScreen}
+        onPopout={onPopout}
+        toggleCollapse={toggleCollapse}
+        onClose={onClose}
+        onSelectTab={handleSelectTab}
+        onCloseTab={handleCloseTab}
+        onReorderTabs={handleReorderTabs}
+        pos={pos}
+        headerLayout={headerLayout}
+        minimalControls={zoningMode === 'eazy' || panel.state?.minimalControls}
+        onContextMenu={(e) => actions.onPanelContextMenu?.(e, panel)}
+        onArmDock={onArmDock || actions.onArmDock}
+        isArmed={isArmed}
+      />
+    </div>
+  );
+
   const renderInnerContent = () => {
+    const handleFloatingUndock = (id: string, x?: number, y?: number, w?: number, h?: number) => {
+      let rect;
+      if (windowRef.current) rect = windowRef.current.getBoundingClientRect();
+      actions.onUndockPanel?.(id, x, y, w || rect?.width, h || rect?.height);
+    };
+
+    if (isSeamCluster) {
+      if (layoutEngine?.renderContainer) {
+        const renderedCluster = layoutEngine.renderContainer({
+          containerId: panel.id,
+          panel,
+          panels,
+          childPanels,
+          hideOriginalContent: true,
+          hasSubheaderRow: false,
+          callbacks: {
+            onClose,
+            onUndock: handleFloatingUndock,
+            onToggleFullScreen,
+            onToggleCollapse,
+            onPopout,
+            onDragStart: externalDragStart,
+          },
+        });
+        if (renderedCluster !== null && renderedCluster !== undefined) {
+          return renderedCluster as React.ReactNode;
+        }
+      }
+
+      return (
+        <div className="flex-1 w-full h-full flex min-w-0 min-h-0 gap-1">
+          {childPanels.map((cp) => (
+            <div key={cp.id} className="flex-1 min-w-0 min-h-0 flex">
+              <PanelWrapper
+                panel={cp}
+                onClose={onClose}
+                onUndock={handleFloatingUndock}
+                onToggleFullScreen={onToggleFullScreen}
+                onToggleCollapse={onToggleCollapse}
+                onPopout={onPopout}
+                onDragStart={externalDragStart}
+              />
+            </div>
+          ))}
+        </div>
+      );
+    }
+
     if (isGroupingCategory && childPanels.length > 0) {
       return (
         <PanelNestedContainer
@@ -579,17 +670,12 @@ export default function FloatingWindow({
           draggedPanel={draggedPanel}
           hideOriginalContent={hideOriginalContent}
           headerLayout={isOrientationLocked ? 'col' : (panel.state?.orientation === 'row' ? 'row' : 'col')}
-          isFloating={false}
+          isFloating={true}
           isFocused={isFocused}
           Component={Component}
+          renderSubheaderCell={isCoreRole ? renderFloatingHeaderStrip : undefined}
           onClose={onClose}
-          onUndock={(id, x, y, w, h) => {
-            let rect;
-            if (windowRef.current) {
-              rect = windowRef.current.getBoundingClientRect();
-            }
-            if (actions.onUndockPanel) actions.onUndockPanel(id, x, y, w || rect?.width, h || rect?.height);
-          }}
+          onUndock={handleFloatingUndock}
           onToggleFullScreen={onToggleFullScreen}
           onToggleCollapse={onToggleCollapse}
           onPopout={onPopout}
@@ -602,17 +688,75 @@ export default function FloatingWindow({
       );
     }
 
-    return (
+    if (!isCircle && layoutEngine?.renderContainer) {
+      const isWindowRole = panel.variant === 'window';
+      const renderedOwn = layoutEngine.renderContainer({
+        containerId: panel.id,
+        panel,
+        panels,
+        childPanels,
+        hideOriginalContent: isWindowRole,
+        hasSubheaderRow: isCoreRole,
+        renderSubheaderCell: isCoreRole ? renderFloatingHeaderStrip : undefined,
+        renderSelfBodyCell: isWindowRole
+          ? () => (
+              <div className="flex-1 w-full h-full flex items-center justify-center text-[11px] font-mono text-neutral-400/70 select-none pointer-events-none">
+                Empty Group Window — Drop panels inside
+              </div>
+            )
+          : () => (
+              <PanelBody
+                panel={panel}
+                Component={Component}
+                allowInwardDocking={isGroupingCategory}
+                draggedPanel={draggedPanel}
+                isFloating={true}
+              />
+            ),
+        callbacks: {
+          onClose,
+          onUndock: handleFloatingUndock,
+          onToggleFullScreen,
+          onToggleCollapse,
+          onPopout,
+          onDragStart: externalDragStart,
+        },
+      });
+      if (renderedOwn !== null && renderedOwn !== undefined) {
+        return renderedOwn as React.ReactNode;
+      }
+    }
+
+    if (panel.variant === 'window') {
+      return (
+        <div className="flex-1 w-full h-full flex items-center justify-center text-[11px] font-mono text-neutral-400/70 select-none pointer-events-none">
+          Empty Group Window — Drop panels inside
+        </div>
+      );
+    }
+
+    const bodyElement = (
       <PanelBody
         panel={panel}
         Component={Component}
         allowInwardDocking={isGroupingCategory}
         draggedPanel={draggedPanel}
+        isFloating={true}
       />
     );
+
+    if (isCoreRole) {
+      return (
+        <>
+          <div className="min-h-8 shrink-0 w-full">{renderFloatingHeaderStrip()}</div>
+          <div className="flex-1 min-h-0 min-w-0 flex flex-col">{bodyElement}</div>
+        </>
+      );
+    }
+
+    return bodyElement;
   };
 
-  const isCircle = Boolean(panel.state?.shape === 'circle' || panel.state?.isCircle);
   const circleDiameter = isCircle ? Math.min(pos.width, pos.height) : undefined;
 
   return (
@@ -625,10 +769,10 @@ export default function FloatingWindow({
           // Gesture Safety by Construction: During an active drag or resize,
           // read coordinates from the live DOM element to prevent async state
           // mutations (websocket, timer, etc.) from overwriting mid-gesture.
-          left: gestureActiveRef.current && windowRef.current
+          left: (gestureActiveRef.current || (isArmed && windowRef.current?.dataset.ghostMoving === "1")) && windowRef.current
             ? windowRef.current.style.left
             : `${pos.x}px`,
-          top: gestureActiveRef.current && windowRef.current
+          top: (gestureActiveRef.current || (isArmed && windowRef.current?.dataset.ghostMoving === "1")) && windowRef.current
             ? windowRef.current.style.top
             : `${pos.y}px`,
           width:
@@ -651,7 +795,7 @@ export default function FloatingWindow({
                   : isCollapsed && panel.collapseMode !== "icon-only"
                     ? "auto"
                     : `${pos.height}px`,
-          zIndex: isArmed ? 10000 : pos.zIndex,
+          zIndex: isArmed ? 820 : pos.zIndex,
           display:
             isCollapsed && panel.collapseMode === "hidden" ? "none" : "flex",
           flexDirection: "column",
@@ -665,7 +809,7 @@ export default function FloatingWindow({
             ? "ring-2 ring-sky-500/50 pointer-events-none opacity-90"
             : ""
         } ${isFocused && !isCircle ? "ring-1 ring-sky-500/60" : ""} ${
-          isArmed ? "ring-2 ring-sky-400 ring-offset-2 ring-offset-neutral-900 animate-pulse" : ""
+          isArmed ? "ring-2 ring-sky-400 pointer-events-none opacity-75" : ""
         }`}
         onPointerDownCapture={(e) => {
           const target = e.target as HTMLElement;
@@ -702,6 +846,22 @@ export default function FloatingWindow({
               </button>
             </div>
           </div>
+        ) : isSeamCluster ? (
+          <React.Fragment>
+            {/* Compact Floating SeamCluster Move Handle Strip (never triggers dock zones) */}
+            <div
+              data-move-handle="true"
+              onPointerDown={startDrag}
+              onMouseDown={startDrag}
+              className="h-3.5 w-full shrink-0 bg-neutral-200/90 dark:bg-neutral-800/90 border-b border-neutral-300 dark:border-neutral-700 flex items-center justify-center cursor-move active:cursor-grabbing touch-none"
+              title="Drag to move panel group"
+            >
+              <span className="w-8 h-1 rounded-full bg-neutral-400/70 dark:bg-neutral-500/70 pointer-events-none" />
+            </div>
+            <div className="flex-1 min-h-0 min-w-0 relative flex flex-col overflow-hidden rounded-b-lg">
+              {renderInnerContent()}
+            </div>
+          </React.Fragment>
         ) : (
           <React.Fragment>
             {!isCircle && (
@@ -729,12 +889,13 @@ export default function FloatingWindow({
                 justifyContent: isCircle ? "center" : undefined,
               }}
             >
-              {!isCircle && (
+              {!isCircle && !isCoreRole && (
                 <div
+                  data-tab-drop-target={panel.id}
                   className={`flex shrink-0 ${headerBorderClass}`}
                 >
                   <PanelHeaderComponent
-                    panel={(isGroupingCategory && childPanels.length > 0 && category === "standard") ? { ...panel, variant: "window" } : panel}
+                    panel={panel}
                     isFloating={true}
                     isCollapsed={panel.isCollapsed || false}
                     isFocused={isFocused}

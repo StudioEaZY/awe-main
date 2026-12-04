@@ -23,7 +23,7 @@ Everything in the interface is structurally a "Panel", but at the rendering laye
 
 ## 3. Core Panel (`variant: 'core'`)
 **Purpose:** Specialized developer tool windows, viewports, complex multi-mode editors (like Blender's viewport or layers).
-- In Demo 3 (EaZY Zoning), adopts a tactile hamburger menu (`-`, `-`, `-` 3-bar stack) handle. In default Toolkit Core, defaults to `dots-2x3`.
+- Defaults to a 3x3 dotted grid (`dots-3x3`) handle across both Toolkit Core and Demo 3 (EaZY Zoning). (`hamburger` remains available via `GripRegistry`.)
 - Contains a complex dual-layer header when floating:
   1. Upper drag handle for OS-level floating manipulations.
   2. The primary core header (Panel Switcher / Context Menu Anchor + Global Commands + Action Icons).

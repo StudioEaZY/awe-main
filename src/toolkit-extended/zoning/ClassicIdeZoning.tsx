@@ -6,6 +6,10 @@ import { useWorkspace } from '../../toolkit/WorkspaceContext';
 import { ZoningComponentProps } from './types';
 import { ShieldAlert } from 'lucide-react';
 
+function filterTopPanels(p: Panel): boolean {
+  return p.zone === 'top' && !p.parentId;
+}
+
 function filterLeftPanels(p: Panel): boolean {
   return p.zone === 'left' && !p.parentId;
 }
@@ -23,13 +27,14 @@ function filterCenterPanels(p: Panel): boolean {
 }
 
 /**
- * ClassicIdeZoning: Operational-grade 4-zone peripheral layout.
- * Left/Right sidebars, Bottom panel rack, and flexible Center Deck.
+ * ClassicIdeZoning: Operational-grade peripheral layout.
+ * Top rail, Left/Right sidebars, Bottom panel rack, and flexible Center Deck.
  */
 export default function ClassicIdeZoning(props: ZoningComponentProps) {
   const { actions } = useWorkspace();
   const panels = props.panels;
 
+  const topPanels = panels.filter(filterTopPanels);
   const leftPanels = panels.filter(filterLeftPanels);
   const rightPanels = panels.filter(filterRightPanels);
   const bottomPanels = panels.filter(filterBottomPanels);
@@ -57,6 +62,26 @@ export default function ClassicIdeZoning(props: ZoningComponentProps) {
           onCancelDock={actions.onCancelDock}
         />
       )}
+
+      <div className="flex-1 flex flex-col min-h-0 w-full relative">
+        {/* TOP DOCK */}
+        {topPanels.length > 0 && (
+          <div className="bg-neutral-50 dark:bg-[#181818] border-b border-neutral-200 dark:border-neutral-800 w-full shrink-0 flex h-[150px] relative">
+            {topPanels.map((p) => (
+              <div key={p.id} className="flex-1 h-full min-w-0 border-r border-neutral-200 dark:border-neutral-800 last:border-r-0">
+                <PanelWrapper
+                  panel={p}
+                  onUndock={onUndockPanel}
+                  onPopout={onPopout}
+                  onClose={onClosePanel}
+                  onDragStart={onPanelDragStart}
+                  onToggleFullScreen={onToggleFullScreen}
+                  onToggleCollapse={onToggleCollapse}
+                />
+              </div>
+            ))}
+          </div>
+        )}
 
       <div className="flex-1 flex min-h-0 w-full relative">
         {/* LEFT DOCK */}
@@ -177,6 +202,7 @@ export default function ClassicIdeZoning(props: ZoningComponentProps) {
             ))}
           </div>
         )}
+      </div>
       </div>
     </>
   );

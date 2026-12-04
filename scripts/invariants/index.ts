@@ -17,3 +17,7 @@ export { runDockIntegritySuite } from './15-dock-integrity';
 export { runCollapseEngineSuite } from './16-collapse-engine';
 export { runControlOwnershipSuite } from './17-control-ownership';
 export { runLeafAnimationsSuite } from './18-leaf-animations';
+export { runSeamGridMathSuite } from './19a-seam-grid-math';
+export { runSeamZonesAndSerializationSuite } from './19b-seam-zones-and-serialization';
+export { runLifetimeAndDeferredResizeSuite } from './19c-lifetime-and-deferred-resize';
+export { runSeamProfilesAndRulesSuite } from './19d-seam-profiles-and-rules';

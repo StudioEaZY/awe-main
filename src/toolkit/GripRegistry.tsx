@@ -90,20 +90,20 @@ export class GripRegistry {
         return (
           <svg
             width="12"
-            height="12"
-            viewBox="0 0 12 12"
+            height="10"
+            viewBox="0 0 12 10"
             fill="currentColor"
             className="shrink-0 opacity-75 group-hover:opacity-100"
           >
-            <circle cx="2" cy="2" r="1.1" />
-            <circle cx="6" cy="2" r="1.1" />
-            <circle cx="10" cy="2" r="1.1" />
-            <circle cx="2" cy="6" r="1.1" />
-            <circle cx="6" cy="6" r="1.1" />
-            <circle cx="10" cy="6" r="1.1" />
-            <circle cx="2" cy="10" r="1.1" />
-            <circle cx="6" cy="10" r="1.1" />
-            <circle cx="10" cy="10" r="1.1" />
+            <circle cx="2" cy="1.8" r="1" />
+            <circle cx="6" cy="1.8" r="1" />
+            <circle cx="10" cy="1.8" r="1" />
+            <circle cx="2" cy="5" r="1" />
+            <circle cx="6" cy="5" r="1" />
+            <circle cx="10" cy="5" r="1" />
+            <circle cx="2" cy="8.2" r="1" />
+            <circle cx="6" cy="8.2" r="1" />
+            <circle cx="10" cy="8.2" r="1" />
           </svg>
         );
       },
@@ -245,7 +245,7 @@ export class GripRegistry {
    * Priority cascade:
    * 1. Explicit parameter passed to call
    * 2. panel.state.gripType override
-   * 3. EaZY Mode mapping (core -> hamburger)
+   * 3. EaZY Mode mapping (core -> dots-3x3)
    * 4. Variant mapping from registry (standard -> dots-2x3, window -> full-width, core -> dots-3x3)
    * 5. Default fallback ('dots-3x3' for core, 'dots-2x3' for others)
    */
@@ -268,7 +268,7 @@ export class GripRegistry {
 
     // Demo 3 / EaZY Mode override
     if (isEazy) {
-      if (variant === 'core') return 'hamburger';
+      if (variant === 'core') return 'dots-3x3';
       if (variant === 'window') return 'full-width';
       return 'dots-2x3';
     }

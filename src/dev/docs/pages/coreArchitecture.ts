@@ -31,9 +31,10 @@ Panels assume one of four explicit architectural roles:
 
 ## 🧭 Architectural Tiers
 
-1. **Toolkit Core (\`/src/toolkit/\`)**: Baremetal layout math, spatial hit-testing, EventBus, and panel primitives. Domain-agnostic.
-2. **Toolkit Extended (\`/src/toolkit-extended/\`)**: Developer productivity wrappers (AppFrame, layout bars, presets, context menus).
-3. **Demos Layer (\`/src/demos/\`)**: Concrete application implementations and domain panels.
+1. **Headless Engine (\`/src/toolkit/engine/\`)**: Pure TypeScript \`LayoutEngineAdapter\` contract (\`layoutEngineAdapter.ts\`), non-guillotine 2D SeamGrid math (\`seamGrid.ts\`), composable rules & 5 spatial profiles (\`seamRules.ts\`, \`seamProfiles.ts\`), drop zone solver (\`seamZoneEngine.ts\`), Single-JSON \`v2\` serialization (\`seamSerialization.ts\`), mount-once slot coordinator (\`ViewLifetimeManager\`), and \`VisualizerRegistry\`. Zero React or Zustand imports.
+2. **Toolkit Core (\`/src/toolkit/\`)**: Engine-agnostic React shell (\`WorkspaceLayout\`, \`PersistentViewHost\`, \`PanelWrapper\`, \`FloatingWindow\`, \`EaZYZoning\`) plus tree-shakeable opt-in \`createSeamLayoutEngine\` (\`seamEngineAdapter.tsx\`).
+3. **Toolkit Extended (\`/src/toolkit-extended/\`)**: Production shells and chrome (\`AppFrame\`, standalone \`engines/classicIdeEngine.tsx\`, pluggable \`visualizers/\`, headers, context menus).
+4. **Demos Layer (\`/src/demos/\`)**: Concrete application implementations injecting the chosen \`LayoutEngineAdapter\` at the call site.
     `
   },
   {
@@ -538,32 +539,25 @@ Implementation layer hosting domain panels, interactive canvas elements, and app
     slug: 'demo-architectures',
     title: 'Demo Environments & Refinement Cycle',
     category: 'Core Architecture',
-    description: 'Demo 3 (EaZY Zoning Default), Demo 1 (Classic), Demo 2 (Canvas), Demo 4 (Slot Lab), and Draft0 Blueprint.',
+    description: 'Demo 3 (EaZY Zoning Default), Demo 1 (Classic IDE), and Draft0 Blueprint.',
     content: `
 # Demo Environments & Refinement Architecture
 
-AWE provides multiple workspace configurations to evaluate layout strategies against the baremetal engine:
+AWE ships two reference workspaces validating both docking engines against the shared toolkit:
 
 ## 1. Demo 3: EaZY Zoning (\`demo3\`) — [PRIMARY DEFAULT FOCUS]
 - **Status**: Official default workspace and active development focus.
-- **Model**: Rigid AppFrame container with addressable node zoning, proportional BSP splits, and inward Core panel docking.
-- **Role**: The proving ground where desktop interaction, drop physics, and split mechanics are crafted to perfection.
+- **Model**: Rigid AppFrame container with flat 2D SeamGrid Track-Grid, composable rule profiles, inward Core panel docking, and contextual handle/tab-strip tab stacking.
+- **Role**: Primary desktop workspace supporting live swapping between the 5 SeamGrid spatial profiles and the standalone zero-SeamGrid Classic IDE engine.
 
-## 2. Demo 1: Classic IDE (\`demo1\`) — [LEGACY REFERENCE]
-Traditional multi-column workspace with static sidebars, bottom console shelf, and center canvas. Kept as a historical reference layout.
-
-## 3. Demo 2: Refined UI (\`demo2\`) — [CANVAS SANDBOX]
-Canvas-first creative workstation with unconstrained floating tool palettes and quick-action drawers.
-
-## 4. Demo 4: Component Injection & Slot Testing Lab (\`demo4\`) — [TEST LAB]
-Interactive test bench validating the 3 injection pathways (Direct JSX Children, Descriptor Slot \`panel.component\`, Global Registry), live coordinate tracking, and layout state resetting.
+## 2. Demo 1: Classic IDE (\`demo1\`) — [REFERENCE]
+Classic multi-rail workspace (\`ClassicIdeZoning\`) with \`top\`, \`left\`, \`right\`, \`bottom\` perimeter rails and a central Core canvas.
 
 ---
 
 ## 🎯 Why Zoning Differs Across Demos
-- **Peripheral Zoning (Classic IDE)**: 4 fixed edge columns (\`left\`, \`right\`, \`bottom\`, \`center\`).
-- **Floating Spatial Mode (Refined UI)**: Unconstrained window coordinates with z-index stacking over canvas.
-- **EaZY Zoning (Modern Desktop)**: Recursive, addressable node-based hierarchy (\`A\`, \`B2\`, \`C1.3\`). Splits preserve proportional weights, and Core panels accept inward docking splits.
+- **Peripheral Zoning (Classic IDE)**: Static border rails (\`top\`, \`left\`, \`right\`, \`bottom\`, \`center\`).
+- **EaZY Zoning (Modern Desktop / SeamGrid)**: Recursive flat 2D Track-Grid per container with symmetric interior seams, protected Core subheader chrome, proportional weight preservation, and pluggable \`LayoutEngineAdapter\` injection.
 
 ---
 

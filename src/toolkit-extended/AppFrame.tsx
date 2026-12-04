@@ -103,7 +103,7 @@ export default function AppFrame(props: AppFrameProps = {}) {
   // Constant time Map / Array lookup; runs synchronously on layout pass.
   // ---------------------------------------------------------------------------
   const panelCtx = usePanelContext();
-  const { panels, actions, draggedPanel, eventBus } = useWorkspace();
+  const { panels, actions, eventBus, layoutEngine } = useWorkspace();
   
   const currentPanel = panels.find(p => p.id === panelCtx?.panelId);
 
@@ -132,10 +132,7 @@ export default function AppFrame(props: AppFrameProps = {}) {
   // Find all children that belong to this AppFrame (spatial hierarchy)
   const childPanels = panels.filter(p => p.parentId === panelCtx?.panelId);
   const floatingChildren = childPanels.filter(p => p.zone === 'floating');
-  const centerChildren = childPanels.filter(p => p.zone === 'center');
-  const leftChildren = childPanels.filter(p => p.zone === 'left');
-  const rightChildren = childPanels.filter(p => p.zone === 'right');
-  const bottomChildren = childPanels.filter(p => p.zone === 'bottom');
+  const dockedChildren = childPanels.filter(p => p.zone !== 'floating');
 
   if (!currentPanel) return null;
 
@@ -194,6 +191,64 @@ export default function AppFrame(props: AppFrameProps = {}) {
     !isGlobalMenu && 
     !isPlatformMenuHidden && 
     (props.showMenuBar === true || (!isMenuBarSuppressed && (resolvedMenuItems.length > 0 || Boolean(props.menuBarSlot) || Boolean(props.menuBarActionSlot) || showActions)));
+
+  // Synchronize OS-adaptive AppFrame subheader row inside SeamGrid (5 zones on Win/Linux, 4 zones on macOS/hidden)
+  useEffect(() => {
+    actions.onSetAppFrameSubheaderVisible?.(shouldRenderMenuBar);
+  }, [shouldRenderMenuBar, actions.onSetAppFrameSubheaderVisible]);
+
+  const renderMenuBarStrip = () => (
+    <div className="w-full h-full px-3 py-1 flex items-center justify-between border-b border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#151515] text-[11px] font-medium text-neutral-600 dark:text-neutral-400 gap-4 select-none shrink-0 z-10 relative shadow-sm">
+      {props.menuBarSlot ? (
+        <div className="flex-1 flex items-center min-w-0">
+          {props.menuBarSlot}
+        </div>
+      ) : (
+        <div className="flex gap-1 -ml-1 overflow-x-auto no-scrollbar">
+          {resolvedMenuItems.map((m, idx) => {
+            const key = typeof m === 'string' ? m : m.id || `${m.label}-${idx}`;
+            const label = typeof m === 'string' ? m : m.label;
+            return (
+              <div 
+                key={key} 
+                onClick={() => handleMenuClick(m)}
+                className="px-2 py-1 rounded hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer transition-colors duration-150 shrink-0"
+                title={label === 'Layout' ? 'Click to reset layout' : label === 'Window' ? 'Click to open Command Manager' : label === 'Edit' ? 'Click to manage Extensions & Plugins' : undefined}
+              >
+                {label}
+              </div>
+            );
+          })}
+        </div>
+      )}
+      
+      <div className="flex items-center gap-2 shrink-0">
+        {props.menuBarActionSlot ? (
+          props.menuBarActionSlot
+        ) : showActions ? (
+          <>
+            <button 
+              type="button"
+              onClick={() => globalCommandRegistry.execute('awe.plugin.manager')}
+              className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 text-neutral-600 dark:text-neutral-300 font-medium transition-colors cursor-pointer mr-1"
+              title="Extensions & Plugins (Shift+F10)"
+            >
+              <Package size={12} />
+              Extensions
+            </button>
+            <button 
+              type="button"
+              onClick={handleAddPanels}
+              className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-sky-50 dark:bg-sky-500/10 hover:bg-sky-100 dark:hover:bg-sky-500/20 text-sky-600 dark:text-sky-400 font-bold transition-colors cursor-pointer mr-1"
+            >
+              <Plus size={12} strokeWidth={3} />
+              Add Panels
+            </button>
+          </>
+        ) : null}
+      </div>
+    </div>
+  );
 
   const titleText = props.title || currentPanel.title || 'AWE App Frame';
   const isControlsLeft = platformConfig.controlsPosition === 'left';
@@ -291,160 +346,58 @@ export default function AppFrame(props: AppFrameProps = {}) {
       </div>
 
       {/* =====================================================================
-          SECTION 2: APPLICATION MENU BAR (IN-WINDOW MODE ONLY)
-          - Rendered inside the window for Windows/Linux when enabled.
-          - OMITTED when `menuBarMode === 'global'`, when `showMenuBar === false`,
-            when `menuItems` is empty/false, or when `menuBarMode === 'hidden'`.
-         ===================================================================== */}
-      {shouldRenderMenuBar && (
-        <div className="px-3 py-1 flex items-center justify-between border-b border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#151515] text-[11px] font-medium text-neutral-600 dark:text-neutral-400 gap-4 select-none shrink-0 z-10 relative shadow-sm">
-          {props.menuBarSlot ? (
-            <div className="flex-1 flex items-center min-w-0">
-              {props.menuBarSlot}
-            </div>
-          ) : (
-            <div className="flex gap-1 -ml-1 overflow-x-auto no-scrollbar">
-              {resolvedMenuItems.map((m, idx) => {
-                const key = typeof m === 'string' ? m : m.id || `${m.label}-${idx}`;
-                const label = typeof m === 'string' ? m : m.label;
-                return (
-                  <div 
-                    key={key} 
-                    onClick={() => handleMenuClick(m)}
-                    className="px-2 py-1 rounded hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer transition-colors duration-150 shrink-0"
-                    title={label === 'Layout' ? 'Click to reset layout' : label === 'Window' ? 'Click to open Command Manager' : label === 'Edit' ? 'Click to manage Extensions & Plugins' : undefined}
-                  >
-                    {label}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-          
-          <div className="flex items-center gap-2 shrink-0">
-            {props.menuBarActionSlot ? (
-              props.menuBarActionSlot
-            ) : showActions ? (
-              <>
-                <button 
-                  type="button"
-                  onClick={() => globalCommandRegistry.execute('awe.plugin.manager')}
-                  className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 text-neutral-600 dark:text-neutral-300 font-medium transition-colors cursor-pointer mr-1"
-                  title="Extensions & Plugins (Shift+F10)"
-                >
-                  <Package size={12} />
-                  Extensions
-                </button>
-                <button 
-                  type="button"
-                  onClick={handleAddPanels}
-                  className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-sky-50 dark:bg-sky-500/10 hover:bg-sky-100 dark:hover:bg-sky-500/20 text-sky-600 dark:text-sky-400 font-bold transition-colors cursor-pointer mr-1"
-                >
-                  <Plus size={12} strokeWidth={3} />
-                  Add Panels
-                </button>
-              </>
-            ) : null}
-          </div>
-        </div>
-      )}
-
-      {/* =====================================================================
-          SECTION 3: INNER SPATIAL LAYOUT MANAGER (CORE PANEL BODY HOST)
-          - Houses Left, Center, Right, Bottom children and Floating Windows.
-          - Maps inward spatial drops directly into the inner bounds.
+          SECTION 2 & 3: PLUGGABLE LAYOUT ENGINE CONTAINER SHELL
+          - Delegates container structure cleanly to the injected LayoutEngineAdapter
+            (e.g. SeamGrid 5-zone OS-adaptive engine or standalone Classic IDE).
          ===================================================================== */}
       <div className="flex-1 min-h-0 min-w-0 relative flex flex-col z-0">
-        {draggedPanel && currentPanel && (
-          <div className="absolute inset-0 flex flex-col pointer-events-none z-[100]">
-            {/* Spatial Targets for inner docking */}
-            <div className="absolute top-0 left-0 right-0 h-4 bg-sky-500/0 hover:bg-sky-500/20 pointer-events-auto transition-colors z-[100] spatial-drop-zone" data-zone-id={currentPanel.id} data-zone-pos="top" />
-            <div className="absolute bottom-0 left-0 right-0 h-4 bg-sky-500/0 hover:bg-sky-500/20 pointer-events-auto transition-colors z-[100] spatial-drop-zone" data-zone-id={currentPanel.id} data-zone-pos="bottom" />
-            <div className="absolute top-0 bottom-0 left-0 w-4 bg-sky-500/0 hover:bg-sky-500/20 pointer-events-auto transition-colors z-[100] spatial-drop-zone" data-zone-id={currentPanel.id} data-zone-pos="left" />
-            <div className="absolute top-0 bottom-0 right-0 w-4 bg-sky-500/0 hover:bg-sky-500/20 pointer-events-auto transition-colors z-[100] spatial-drop-zone" data-zone-id={currentPanel.id} data-zone-pos="right" />
-          </div>
-        )}
+        {(() => {
+          const rendered = layoutEngine?.renderContainer?.({
+            containerId: currentPanel.id,
+            panel: currentPanel,
+            panels,
+            childPanels: dockedChildren,
+            hideOriginalContent: true,
+            hasSubheaderRow: shouldRenderMenuBar,
+            renderSubheaderCell: shouldRenderMenuBar ? renderMenuBarStrip : undefined,
+            renderSelfBodyCell: () => (
+              <div className="flex-1 w-full h-full flex flex-col items-center justify-center pointer-events-none opacity-20" />
+            ),
+            callbacks: {
+              onClose: actions.onClosePanel,
+              onUndock: actions.onUndockPanel,
+              onToggleFullScreen: actions.onToggleFullScreen,
+              onToggleCollapse: actions.onToggleCollapse,
+              onPopout: actions.onPopout,
+              onDragStart: actions.onPanelDragStart,
+            },
+          });
 
-        <div className="flex flex-1 min-h-0 min-w-0 pointer-events-auto relative z-10 w-full h-full">
-          {leftChildren.length > 0 && (
-            <div className="w-[260px] flex flex-col border-r border-neutral-200 dark:border-neutral-800 shrink-0">
-              {leftChildren.map(p => (
-                <div key={p.id} className="flex-1 min-h-0 border-b border-neutral-200 dark:border-neutral-800 last:border-b-0">
-                  <PanelWrapper 
-                    panel={p}
-                    onClose={actions.onClosePanel}
-                    onUndock={actions.onUndockPanel}
-                    onToggleFullScreen={actions.onToggleFullScreen}
-                    onToggleCollapse={actions.onToggleCollapse}
-                    onPopout={actions.onPopout}
-                    onDragStart={actions.onPanelDragStart}
-                  />
-                </div>
-              ))}
-            </div>
-          )}
-          
-          <div className="flex-1 min-w-0 relative flex flex-col">
-            <div className="flex-1 flex min-h-0">
-              {centerChildren.map(p => (
-                <div key={p.id} className="flex-1 min-w-0 h-full border-r border-neutral-200 dark:border-neutral-800 last:border-r-0">
-                  <PanelWrapper 
-                    panel={p}
-                    onClose={actions.onClosePanel}
-                    onUndock={actions.onUndockPanel}
-                    onToggleFullScreen={actions.onToggleFullScreen}
-                    onToggleCollapse={actions.onToggleCollapse}
-                    onPopout={actions.onPopout}
-                    onDragStart={actions.onPanelDragStart}
-                  />
-                </div>
-              ))}
-              {centerChildren.length === 0 && (
-                 <div className="flex-1 h-full flex flex-col items-center justify-center pointer-events-none opacity-20">
-                   {/* Refined blank state for internal app panel */}
-                 </div>
-              )}
-            </div>
+          if (rendered !== undefined && rendered !== null) {
+            return rendered as React.ReactNode;
+          }
 
-            {bottomChildren.length > 0 && (
-              <div className="h-[220px] flex flex-col border-t border-neutral-200 dark:border-neutral-800 shrink-0">
-                <div className="flex-1 min-w-0 flex">
-                  {bottomChildren.map(p => (
-                    <div key={p.id} className="flex-1 min-w-0 h-full border-r border-neutral-200 dark:border-neutral-800 last:border-r-0">
-                      <PanelWrapper 
-                        panel={p}
-                        onClose={actions.onClosePanel}
-                        onUndock={actions.onUndockPanel}
-                        onToggleFullScreen={actions.onToggleFullScreen}
-                        onToggleCollapse={actions.onToggleCollapse}
-                        onPopout={actions.onPopout}
-                        onDragStart={actions.onPanelDragStart}
-                      />
-                    </div>
-                  ))}
-                </div>
+          return (
+            <>
+              {shouldRenderMenuBar && <div className="h-8 shrink-0">{renderMenuBarStrip()}</div>}
+              <div className="flex-1 min-h-0 min-w-0 flex gap-1 p-1">
+                {dockedChildren.map((child) => (
+                  <div key={child.id} className="flex-1 min-w-0 min-h-0 flex">
+                    <PanelWrapper
+                      panel={child}
+                      onClose={actions.onClosePanel}
+                      onUndock={actions.onUndockPanel}
+                      onToggleFullScreen={actions.onToggleFullScreen}
+                      onToggleCollapse={actions.onToggleCollapse}
+                      onPopout={actions.onPopout}
+                      onDragStart={actions.onPanelDragStart}
+                    />
+                  </div>
+                ))}
               </div>
-            )}
-          </div>
-
-          {rightChildren.length > 0 && (
-            <div className="w-[280px] flex flex-col border-l border-neutral-200 dark:border-neutral-800 shrink-0">
-              {rightChildren.map(p => (
-                <div key={p.id} className="flex-1 min-h-0 border-b border-neutral-200 dark:border-neutral-800 last:border-b-0">
-                  <PanelWrapper 
-                    panel={p}
-                    onClose={actions.onClosePanel}
-                    onUndock={actions.onUndockPanel}
-                    onToggleFullScreen={actions.onToggleFullScreen}
-                    onToggleCollapse={actions.onToggleCollapse}
-                    onPopout={actions.onPopout}
-                    onDragStart={actions.onPanelDragStart}
-                  />
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+            </>
+          );
+        })()}
 
         {floatingChildren.map(p => (
           <FloatingWindow 

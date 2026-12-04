@@ -2,10 +2,20 @@ import React, { createContext, useContext } from 'react';
 import { EventBus } from './EventBus';
 import { PanelRegistry } from './PanelRegistry';
 import { SpatialTracker } from './SpatialTracker';
-
 import { Panel, ZoneType } from './types';
-
 import { PanelDragEvent } from './touchSlop';
+import type {
+  ContextualTabTarget,
+  SeamDropPolicy,
+  SeamGrid,
+  SeamZone,
+  SettledSize,
+  SplitDirection,
+  ViewLifetimeMode,
+  VisualizerDropResolution,
+} from './engine/types';
+import type { HoveredPanelTarget, LayoutEngineAdapter } from './engine/layoutEngineAdapter';
+import type { ViewLifetimeManager } from './engine/viewLifetimeManager';
 
 export interface WorkspaceContextValue {
   zoningMode?: string;
@@ -13,6 +23,19 @@ export interface WorkspaceContextValue {
   eventBus: EventBus;
   registry: PanelRegistry;
   spatialTracker: SpatialTracker;
+  layoutEngine?: LayoutEngineAdapter;
+  activeProfileId?: string;
+  containerLayouts?: Readonly<Record<string, unknown>>;
+  seamGrids?: Readonly<Record<string, SeamGrid>>;
+  computedSeamZones?: readonly SeamZone[];
+  activeSeamZone?: SeamZone | null;
+  hoveredPanelTarget?: HoveredPanelTarget | null;
+  contextualTabTarget?: ContextualTabTarget | null;
+  visualizerDropResolution?: VisualizerDropResolution | null;
+  pointerPos?: { x: number; y: number } | null;
+  dropPolicy?: SeamDropPolicy;
+  viewLifetimeManager?: ViewLifetimeManager;
+  lifetimeMode?: ViewLifetimeMode;
   focusPanel: (id: string) => void;
   focusedPanelId: string | null;
   draggedPanel: Panel | null;
@@ -32,6 +55,19 @@ export interface WorkspaceContextValue {
     onArmDock?: (panel: Panel | null) => void;
     onUpdatePanel?: (id: string, updates: Partial<Panel>) => void;
     onPanelContextMenu?: (e: React.MouseEvent, panel: Panel) => void;
+    onResizeSeamTrack?: (
+      containerId: string,
+      trackType: 'col' | 'row',
+      seamIdx: number,
+      deltaPx: number,
+      totalAxisPx: number
+    ) => void;
+    onCommitSeamZone?: (zone: SeamZone) => void;
+    onCommitTabStack?: (targetPanelId: string) => void;
+    onSetAppFrameSubheaderVisible?: (visible: boolean) => void;
+    onSetDropPolicy?: (updates: Partial<SeamDropPolicy>) => void;
+    onSetProfile?: (profileId: string) => void;
+    onPromoteToGroupWindow?: (panelIds: string[], title?: string) => void;
   };
 }
 
@@ -59,6 +95,10 @@ export interface PanelContextValue {
   panelType: string;
   panel?: Panel;
   orientation: 'vertical' | 'horizontal' | 'row' | 'col';
+  /** Passive orientation hint derived from SeamGrid edge/side. Panels opt in or ignore. */
+  suggestedOrientation?: SplitDirection;
+  /** Deferred size updated ONCE after seam drags, floating resizes, or animations settle. */
+  settledSize?: SettledSize;
   publish: (type: string, payload?: any) => void;
   subscribe: (type: string, handler: (payload: any) => void) => () => void;
   isFocused: boolean;
@@ -75,4 +115,13 @@ export function usePanelContext() {
   const ctx = useContext(PanelContext);
   if (!ctx) throw new Error("Missing PanelContext.Provider: Component must be registered and rendered by WorkspaceLayout");
   return ctx;
+}
+
+/**
+ * Convenience hook returning the panel's deferred settled dimensions `{ width, height }`,
+ * avoiding mid-drag layout thrash for heavy WebGL, Canvas, chart, or code-editor views.
+ */
+export function useDeferredPanelSize(): SettledSize | undefined {
+  const ctx = useContext(PanelContext);
+  return ctx?.settledSize;
 }

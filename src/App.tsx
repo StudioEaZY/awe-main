@@ -1,8 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import Demo1App from './demos/demo1-classic/Demo1App';
-import Demo2App from './demos/demo2-refined/Demo2App';
 import Demo3App from './demos/demo3-eazy/Demo3App';
-import Demo4App from './demos/demo4-testing/Demo4App';
 import { DevRoot } from './dev';
 import { useViewController } from './hooks/useViewController';
 import { TouchModeProvider, RadialHoldIndicator } from './toolkit-extended/touch-mode';
@@ -36,9 +34,7 @@ export default function App() {
         {/* 2. MAIN APPLICATION WORKSPACE VIEWPORT */}
         <main className="flex-1 w-full h-full min-h-0 min-w-0 relative overflow-hidden view-transition-workspace z-0">
           {activeDemo === 'demo1' && <Demo1App />}
-          {activeDemo === 'demo2' && <Demo2App />}
           {activeDemo === 'demo3' && <Demo3App />}
-          {activeDemo === 'demo4' && <Demo4App />}
         </main>
       </div>
 

@@ -1,6 +1,7 @@
 import React, { useState, useRef, useMemo, useCallback } from 'react';
 
 // Import isolated developer toolkit layout engine
+import { createSeamLayoutEngine } from '../../toolkit';
 import { useWorkspaceState } from '../../toolkit/useWorkspaceState';
 import WorkspaceLayout from '../../toolkit/WorkspaceLayout';
 
@@ -13,7 +14,14 @@ import { CommandDef } from '../../toolkit/CommandRegistry';
 import { DEMO_PAYLOAD_OPTIONS } from '../demoPayloadOptions';
 import { usePanelContextMenu } from '../../toolkit-extended/PanelContextMenu';
 import { createLocalStoragePersistenceAdapter } from '../../toolkit-extended/persistence/LocalStoragePersistenceAdapter';
-import { PopoutPanelContainer } from '../../toolkit-extended';
+import {
+  DEFAULT_VISUALIZER_IDS,
+  PopoutPanelContainer,
+  createClassicIdeLayoutEngine,
+  registerDefaultVisualizers,
+} from '../../toolkit-extended';
+import { globalVisualizerRegistry } from '../../toolkit/engine/visualizerRegistry';
+import { registerSeamEdgeLineExperiment } from '../../toolkit-extended/labs/experiments';
 
 // Modular SoC slices
 import { SYSTEM_LAYOUTS } from './constants';
@@ -46,11 +54,30 @@ export default function Demo3App() {
     createLocalStoragePersistenceAdapter({ storagePrefix: 'awe_demo3_eazy' })
   ).current;
 
-  // Workspace layout state engine
+  // Call-site LayoutEngineAdapter selection (tree-shakeable SeamGrid vs standalone ClassicIDE)
+  const [engineKind, setEngineKind] = useState<'seam-grid' | 'classic-ide'>('seam-grid');
+  const pendingSeamProfileRef = useRef<string | null>(null);
+
+  const layoutEngine = useMemo(() => {
+    if (engineKind === 'classic-ide') {
+      return createClassicIdeLayoutEngine({
+        leftWidth: SYSTEM_LAYOUTS[0].leftWidth,
+        rightWidth: SYSTEM_LAYOUTS[0].rightWidth,
+        bottomHeight: SYSTEM_LAYOUTS[0].bottomHeight,
+      });
+    }
+    return createSeamLayoutEngine({
+      initialPanels: SYSTEM_LAYOUTS[0].panels,
+      profileId: pendingSeamProfileRef.current ?? undefined,
+    });
+  }, [engineKind]);
+
+  // Workspace layout state engine (delegates entirely to injected LayoutEngineAdapter)
   const workspace = useWorkspaceState({
     systemLayouts: SYSTEM_LAYOUTS,
     defaultActiveLayoutId: 'preset-eazy-v9',
     persistenceAdapter,
+    layoutEngine,
     onLog: log,
   });
 
@@ -62,9 +89,50 @@ export default function Demo3App() {
   const [showPluginManager, setShowPluginManager] = useState(false);
 
   React.useEffect(() => {
+    registerDefaultVisualizers();
+    registerSeamEdgeLineExperiment(false);
     const handleOpenPluginManager = () => setShowPluginManager(true);
+    const handleEngineSwitch = (ev: Event) => {
+      const detail = (ev as CustomEvent<{
+        engine: 'seam-grid' | 'classic-ide';
+        profileId?: string;
+        preferredVisualizerId?: string;
+      }>).detail;
+      if (!detail) return;
+      if (detail.engine === 'seam-grid' && detail.profileId) {
+        pendingSeamProfileRef.current = detail.profileId;
+      }
+      setEngineKind(detail.engine);
+      if (detail.preferredVisualizerId && globalVisualizerRegistry.get(detail.preferredVisualizerId)) {
+        globalVisualizerRegistry.setActiveIds([detail.preferredVisualizerId]);
+      }
+      if (detail.engine === 'seam-grid' && detail.profileId) {
+        workspaceRef.current.handleSetProfile?.(detail.profileId);
+      }
+      window.dispatchEvent(
+        new CustomEvent('awe:layout-engine-changed', {
+          detail: { engine: detail.engine, profileId: detail.profileId },
+        })
+      );
+    };
+    const handleEngineQuery = () => {
+      window.dispatchEvent(
+        new CustomEvent('awe:layout-engine-changed', {
+          detail: {
+            engine: workspaceRef.current.layoutEngine?.id === 'awe.engine.classic-ide' ? 'classic-ide' : 'seam-grid',
+            profileId: workspaceRef.current.activeProfileId ?? 'seam-mosaic',
+          },
+        })
+      );
+    };
     window.addEventListener('awe:open-plugin-manager', handleOpenPluginManager);
-    return () => window.removeEventListener('awe:open-plugin-manager', handleOpenPluginManager);
+    window.addEventListener('awe:layout-engine-switch', handleEngineSwitch);
+    window.addEventListener('awe:layout-engine-query', handleEngineQuery);
+    return () => {
+      window.removeEventListener('awe:open-plugin-manager', handleOpenPluginManager);
+      window.removeEventListener('awe:layout-engine-switch', handleEngineSwitch);
+      window.removeEventListener('awe:layout-engine-query', handleEngineQuery);
+    };
   }, []);
 
   const handleOpenRegistryManager = useCallback(() => {
@@ -183,6 +251,19 @@ export default function Demo3App() {
       <WorkspaceLayout
         zoningMode="eazy"
         eventBus={workspace.eventBus}
+        spatialTracker={workspace.spatialTracker}
+        layoutEngine={workspace.layoutEngine}
+        activeProfileId={workspace.activeProfileId}
+        containerLayouts={workspace.containerLayouts}
+        seamGrids={workspace.seamGrids}
+        computedSeamZones={workspace.computedSeamZones}
+        activeSeamZone={workspace.activeSeamZone}
+        hoveredPanelTarget={workspace.hoveredPanelTarget}
+        contextualTabTarget={workspace.contextualTabTarget}
+        visualizerDropResolution={workspace.visualizerDropResolution}
+        pointerPos={workspace.pointerPos}
+        dropPolicy={workspace.dropPolicy}
+        lifetimeMode="geometry-overlay"
         panels={workspace.panels}
         leftWidth={workspace.leftWidth}
         rightWidth={workspace.rightWidth}
@@ -204,6 +285,13 @@ export default function Demo3App() {
         onClosePanel={workspace.handleClosePanel}
         onCancelDock={workspace.handleCancelDock}
         onUpdatePanel={workspace.handleUpdatePanel}
+        onResizeSeamTrack={workspace.handleResizeSeamTrack}
+        onCommitSeamZone={workspace.handleCommitSeamZone}
+        onCommitTabStack={workspace.handleCommitTabStack}
+        onSetAppFrameSubheaderVisible={workspace.handleSetAppFrameSubheaderVisible}
+        onSetDropPolicy={workspace.handleSetDropPolicy}
+        onSetProfile={workspace.handleSetProfile}
+        onPromoteToGroupWindow={workspace.handlePromoteToGroupWindow}
         onPanelContextMenu={handlePanelContextMenu}
         headerComponent={null}
         footerComponent={null}

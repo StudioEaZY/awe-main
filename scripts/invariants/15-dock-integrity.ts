@@ -141,7 +141,7 @@ export function runDockIntegritySuite() {
       throw new Error('Stacked active tab must preserve variant: "standard"');
     }
 
-    // In EaZY Zoning mode, active standard tab must resolve to "dots-2x3" grip, NOT hamburger!
+    // In EaZY Zoning mode, active standard tab must resolve to "dots-2x3" grip, NOT dots-3x3!
     const gripType = resolvePanelGripType(rootCorePanel, undefined, true);
     if (gripType !== 'dots-2x3') {
       throw new Error(`Active standard tab inside core container must resolve grip to "dots-2x3", got "${gripType}"`);
@@ -150,8 +150,8 @@ export function runDockIntegritySuite() {
     // Switch active tab back to canvas (core)
     TabManager.setActiveTab(rootCorePanel, 'root-canvas');
     const coreGripType = resolvePanelGripType(rootCorePanel, undefined, true);
-    if (coreGripType !== 'hamburger') {
-      throw new Error(`Active core tab must resolve grip to "hamburger" in EaZY mode, got "${coreGripType}"`);
+    if (coreGripType !== 'dots-3x3') {
+      throw new Error(`Active core tab must resolve grip to "dots-3x3" in EaZY mode, got "${coreGripType}"`);
     }
   });
 

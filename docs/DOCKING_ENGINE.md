@@ -54,11 +54,38 @@ Every layout element in AWE is built on one simple truth: **Everything is a Pane
 
 ---
 
-## 3. Spatial Locator Strategy & Drop Mechanics
+## 3. Zero-Tax Engine Architecture: `LayoutEngineAdapter` + SeamGrid Spatial Profiles
 
-1. When a Drag starts, the `SpatialTracker` activates.
-2. Hit-reactive overlay elements detect hover over Center, Top, Right, Bottom, and Left bounds.
-3. Dropping onto target overlays emits spatial coordinate events, instructing the layout state engine to split, stack, or nest the dragged panel.
+AWE separates engine orchestration from engine algorithms via a tiny **`LayoutEngineAdapter`** contract (`src/toolkit/engine/layoutEngineAdapter.ts`) injected at the call site:
+
+- **3-Level Developer Control Ladder**:
+  1. **Use SeamGrid + 5 Spatial Rule Profiles (`seamProfiles.ts` / `seamRules.ts`)**: Simulate major docking styles over a single `SeamGrid` 2D Track-Grid via pure Pass-0 predicate rules (`omit` | `flag` | `allow`):
+     - `seam-mosaic` *(Default)*: Non-guillotine `1P` / `2P` / `3P+` / `FULL` spans + Floating SeamClusters.
+     - `guillotine-compass`: `1P` splits + outer `FULL` edges + center-body tab stack paired with `CompassDockVisualizer`.
+     - `strict-guillotine`: Guillotine `1P` splits + outer `FULL` edges + center-body tab stack (open-space drops cancel to origin; float via tab/controls; tab chrome remains decoupled in headers) paired with `FlexSplitVisualizer`.
+     - `alternating-bsp`: Longest-edge alternating H/V splits (`1P` vertical on wide cells, horizontal on tall cells).
+     - `static-grid`: Bounded `2x2` columns and flexible body rows (ignoring fixed `32px` subheader strips; falls back to tab stacking when capped).
+  2. **Customize Rules or Fork Headless Source**: Pass extra `SeamZoneRule[]` in `dropPolicy.extraRules` (e.g., `createIgnoreFull2PWhenSideBySideRule()`), disable rules via `disabledRuleIds`, attach per-panel rules on `panel.state.seamRules`, or modify the flat pure-TS files in `src/toolkit/engine/` directly.
+  3. **Swap `LayoutEngineAdapter` (100% Tree-Shakeable)**: Inject a standalone adapter (such as `createClassicIdeLayoutEngine()` in `src/toolkit-extended/engines/classicIdeEngine.tsx` or your own custom engine) into `useWorkspaceState({ layoutEngine })` and never import `createSeamLayoutEngine`. Check 7 in `scripts/verify-architecture.ts` guarantees Core/Extended UI shells import zero SeamGrid code at runtime, allowing bundlers to tree-shake SeamGrid out completely.
+
+1. **Role-Aware Topology, Symmetric Seams & Protected Subheaders (`seamGrid.ts` / `seamZoneEngine.ts`)**:
+   - `app-frame` & `core` use the **5-zone** model (`Row-0` fixed `32px` `subheader` cell + `self-body`). `app-frame` collapses Row 0 automatically on macOS global menus or hidden menu bars (4 zones) and restores `[subheader + self-body]` whenever all panels are stripped.
+   - `standard` & `window` panels use a strict **4-zone** model (`1x1` `self-body` with no under-subheader row).
+   - **Symmetric Flex-vs-Flex Seams (Pass 1)**: Opposite sides of an interior seam are deduplicated ONLY when one side touches a fixed track. Flex-vs-flex dividers always emit bands on both opposite sides regardless of relative track width.
+   - **Protected Panel Subheader Chrome (`awe.rule.protect-panel-subheader`)**: Enabled by default so non-`app-frame` Core panels never split above or slice across their own subheader; inward docking targets `Body` identically on all 4 sides (`1P` single when 1 body cell; `NP FULL` when 2+ body cells span a full edge). Opt out via `disabledRuleIds`.
+2. **Explicit Grip-Handle Docking, Contextual Tab Stacking & Policy (`SeamDropPolicy`)**:
+   - Titlebar drags move floating windows with zero dock targets; docking activates only from `PanelHandle`.
+   - **Contextual Handle / Tab-Strip Stacking (`ContextualTabOverlay`)**: Hovering a target panel's header tab strip (`PanelHeader`) or `PanelHandle` with a generous threshold during a dock drag takes strict priority over split bands, hides other previews, and auto-promotes non-tabbed panels to a tab stack while recording `autoPromotedTabStrip: true` so the panel automatically loses its tab strip upon floating or closing back to 1 tab (preserving auto-float in open space).
+   - Floating peer joins wrap `{ A, B }` in a transient `isSeamCluster` (when `allowFloatingClusters: true`) that auto-dissolves when either peer is dragged away.
+3. **Divider Pushing, Single-JSON Serialization & Deferred Resize**:
+   - `resizeSeamTrackWithCascade` pushes downstream flexible tracks past `minPx` — cascading cleanly across fixed `32px` subheader tracks whenever flexible tracks exist on both sides — without crushing fixed tracks.
+   - `seamSerialization.ts` saves/restores the workspace as a single validated `SeamWorkspaceDocument v2`.
+   - `ViewLifetimeManager` mounts every view once by `viewId` (`PersistentViewHost`, `geometry-overlay` default / `portal-pool` opt-in), updates transforms at 60fps, and defers `subscribeSettledResize` until interactions settle across all engines.
+4. **Pluggable & Interactive Visualizers (`globalVisualizerRegistry`) & Zero-Cost Viz Debug**:
+   - Visualizers are 100% decoupled from spatial profiles and layout engines and can declare an optional `resolvePointerTarget` hit-tester on `VisualizerDescriptor`.
+   - Production visualizers in `src/toolkit-extended/visualizers/`: `SeamBandsVisualizer` (default — renders its helper pill in a viewport-clamped `z-[890]` layer outside `ghostRect` so labels never truncate or sit under bands), `CompassDockVisualizer` (interactive 5-way center compass rose + outer perimeter paddles acting as real drop zones), and `FlexSplitVisualizer` (projects outer 30% panel edges onto active `SeamZone[]` with directional edge rails).
+   - Experimental option in Dev Hub (`Alt+Shift+M` → Environments): **Edge Line [EXP]** (`src/toolkit-extended/labs/experiments/SeamEdgeLineVisualizer.tsx`), alongside `X-Ray` and `Low-H (<64px)` live toggles.
+   - Telemetry recording (`VisualizerDebugHud` / `VisualizerDevToolsTab`) is **opt-in OFF by default** (`Recorder: OFF (0-Cost)`) so drags incur zero telemetry overhead; toggle `Recorder` or `Live HUD` on in **Dev Hub → Viz Debug** (`Alt+Shift+V`), or press **`F8`** mid-drag to pull and copy a one-shot Markdown/JSON snapshot.
 
 ---
 

@@ -1,6 +1,9 @@
 import React from "react";
 import { Panel } from "./types";
 import { globalPanelRegistry } from "./PanelRegistry";
+import { WorkspaceContext } from "./WorkspaceContext";
+import { ViewSlotAnchor } from "./ViewSlotAnchor";
+import { isPersistentViewEligible } from "./PersistentViewHost";
 
 export interface PanelBodyProps {
   panel: Panel;
@@ -8,6 +11,7 @@ export interface PanelBodyProps {
   Component?: React.ComponentType<any> | React.ReactNode;
   allowInwardDocking?: boolean;
   draggedPanel?: Panel | null;
+  isFloating?: boolean;
   className?: string;
   style?: React.CSSProperties;
 }
@@ -15,37 +19,38 @@ export interface PanelBodyProps {
 /**
  * Baremetal PanelBody Primitive
  * Blank box by default.
- * Resolves content via:
- * 1. Explicit children (slot model)
- * 2. Explicit Component prop
- * 3. panel.component property (ComponentType or ReactNode)
- * 4. Registry lookup via globalPanelRegistry.get(panel.type)
- * 5. Fallback placeholder
- *
- * For Core Panels (or when allowInwardDocking is true):
- * - Static orientation forced to fill/stretch (flex-1 w-full h-full min-w-0 min-h-0)
- * - Exposes inward docking zones (top, bottom, left, right, center) when a panel is being dragged.
+ * When mounted inside WorkspaceLayout with PersistentViewHost enabled, renders a ViewSlotAnchor
+ * so component instances never unmount on dock, float, inward split, or tab switches.
+ * Falls back to direct inline rendering for standalone usage, app-frame, circle, or JSX children overrides.
  */
 export const PanelBody: React.FC<PanelBodyProps> = ({
   panel,
   children,
   Component,
-  allowInwardDocking = false,
-  draggedPanel,
+  isFloating = false,
   className = "",
   style,
 }) => {
   const isCore = panel.variant === "core";
-  const showInwardZones = (allowInwardDocking || isCore) && draggedPanel && draggedPanel.id !== panel.id;
+  const workspaceCtx = React.useContext(WorkspaceContext);
+
+  const tabs = panel.state?.tabs;
+  const activeTabId = panel.state?.activeTabId || (tabs && tabs[0]?.id);
+  const activeTab = tabs && Array.isArray(tabs) && tabs.length > 0
+    ? (tabs.find((t: any) => t.id === activeTabId) || tabs[0])
+    : null;
+
+  const hasInlineOverride =
+    (children !== undefined && children !== null && !activeTab) ||
+    Boolean(Component && !activeTab);
+
+  const usePersistentSlot = Boolean(
+    workspaceCtx?.viewLifetimeManager &&
+    !hasInlineOverride &&
+    isPersistentViewEligible(panel)
+  );
 
   const renderContent = () => {
-    // Resolve active tab if panel is stacked with multiple tabs
-    const tabs = panel.state?.tabs;
-    const activeTabId = panel.state?.activeTabId || (tabs && tabs[0]?.id);
-    const activeTab = tabs && Array.isArray(tabs) && tabs.length > 0
-      ? (tabs.find((t: any) => t.id === activeTabId) || tabs[0])
-      : null;
-
     const targetType = activeTab?.type || panel.type;
 
     // 1. Direct children passed as JSX slot (if not stacked or overriding)
@@ -60,7 +65,20 @@ export const PanelBody: React.FC<PanelBodyProps> = ({
       return <Comp panel={panel} />;
     }
 
-    // 3. Component attached to active tab or Panel object descriptor
+    // 3. Persistent View Slot Anchor (Zero-Remount Lifetime)
+    if (usePersistentSlot) {
+      const viewId = activeTab?.id || panel.id;
+      return (
+        <ViewSlotAnchor
+          viewId={viewId}
+          panel={panel}
+          isFloating={isFloating}
+          visible={!panel.isCollapsed}
+        />
+      );
+    }
+
+    // 4. Component attached to active tab or Panel object descriptor (standalone fallback)
     if (activeTab?.component) {
       if (React.isValidElement(activeTab.component)) return activeTab.component;
       const TabComp = activeTab.component as React.ComponentType<any>;
@@ -73,13 +91,13 @@ export const PanelBody: React.FC<PanelBodyProps> = ({
       return <PanelComp panel={panel} />;
     }
 
-    // 4. Registry lookup for targetType
+    // 5. Registry lookup for targetType
     const RegistryComponent = globalPanelRegistry.get(targetType);
     if (RegistryComponent) {
       return <RegistryComponent panel={panel} />;
     }
 
-    // 5. Retro customContent fallback
+    // 6. Retro customContent fallback
     if (panel.customContent) {
       return (
         <div className="p-4 text-xs font-mono whitespace-pre-wrap text-neutral-700 dark:text-neutral-300">
@@ -88,7 +106,7 @@ export const PanelBody: React.FC<PanelBodyProps> = ({
       );
     }
 
-    // 6. Graceful unregistered fallback
+    // 7. Graceful unregistered fallback
     return (
       <div className="p-4 text-xs text-neutral-400">
         {activeTab ? `Tab "${activeTab.title}" (${targetType})` : `Unregistered panel type: ${panel.type}`}
@@ -110,51 +128,6 @@ export const PanelBody: React.FC<PanelBodyProps> = ({
       <div className={`flex-1 w-full h-full min-w-0 min-h-0 relative ${isCircle ? 'overflow-visible flex items-center justify-center' : ''}`}>
         {renderContent()}
       </div>
-
-      {/* Inward Docking Zones (Native for Core Panels or when explicitly enabled) */}
-      {showInwardZones && (
-        <div className="absolute inset-0 pointer-events-none z-[100]">
-          {/* Top Edge */}
-          <div
-            className="absolute top-0 left-0 right-0 h-8 pointer-events-auto bg-sky-500/10 hover:bg-sky-500/25 border-b border-dashed border-sky-400/40 hover:border-sky-400 transition-colors spatial-drop-zone cursor-cell"
-            data-zone-id={panel.id}
-            data-zone-pos="top"
-            title={`Dock above ${panel.title}`}
-          />
-          {/* Bottom Edge */}
-          <div
-            className="absolute bottom-0 left-0 right-0 h-8 pointer-events-auto bg-sky-500/10 hover:bg-sky-500/25 border-t border-dashed border-sky-400/40 hover:border-sky-400 transition-colors spatial-drop-zone cursor-cell"
-            data-zone-id={panel.id}
-            data-zone-pos="bottom"
-            title={`Dock below ${panel.title}`}
-          />
-          {/* Left Edge */}
-          <div
-            className="absolute top-0 bottom-0 left-0 w-8 pointer-events-auto bg-sky-500/10 hover:bg-sky-500/25 border-r border-dashed border-sky-400/40 hover:border-sky-400 transition-colors spatial-drop-zone cursor-cell"
-            data-zone-id={panel.id}
-            data-zone-pos="left"
-            title={`Dock left of ${panel.title}`}
-          />
-          {/* Right Edge */}
-          <div
-            className="absolute top-0 bottom-0 right-0 w-8 pointer-events-auto bg-sky-500/10 hover:bg-sky-500/25 border-l border-dashed border-sky-400/40 hover:border-sky-400 transition-colors spatial-drop-zone cursor-cell"
-            data-zone-id={panel.id}
-            data-zone-pos="right"
-            title={`Dock right of ${panel.title}`}
-          />
-          {/* Center / Stack Tab */}
-          <div
-            className="absolute inset-8 pointer-events-auto bg-sky-500/5 hover:bg-sky-500/20 border border-dashed border-sky-400/30 hover:border-sky-400/60 transition-colors spatial-drop-zone cursor-copy flex items-center justify-center"
-            data-zone-id={panel.id}
-            data-zone-pos="center"
-            title={`Stack/Tab with ${panel.title}`}
-          >
-            <span className="opacity-75 hover:opacity-100 text-[10px] uppercase font-bold tracking-widest text-sky-400 bg-neutral-900/90 px-2.5 py-1 rounded shadow-sm pointer-events-none">
-              Stack / Tab
-            </span>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

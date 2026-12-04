@@ -701,7 +701,7 @@ export function UnifiedHeader({
  * 3. Built-in variants and roles ('unified', 'window', 'standard', 'core') are resolved deterministically.
  */
 export function PanelHeaderComponent(props: HeaderProps) {
-  const { panel } = props;
+  const { panel, isFloating } = props;
 
   // 1. Direct slot model: panel.headerComponent takes highest precedence
   if (panel.headerComponent) {
@@ -714,25 +714,35 @@ export function PanelHeaderComponent(props: HeaderProps) {
     }
   }
 
+  // Docked Circle/Radial panels revert cleanly to their base variant header ('unified' or 'default')
+  // unless the developer explicitly sets `panel.state.dockedBehavior = 'keep-custom'`.
+  const isCircle = Boolean(panel.state?.shape === "circle" || panel.state?.isCircle);
+  const revertCircleWhenDocked =
+    isCircle && !isFloating && panel.state?.dockedBehavior !== "keep-custom";
+  const effectiveHeaderVariant = revertCircleWhenDocked
+    ? (panel.state?.dockedHeaderVariant as string | undefined) ||
+      (customHeaderVariants.has("unified") ? "unified" : "default")
+    : panel.headerVariant;
+
   // 2. Custom registered header variant hook
-  if (panel.headerVariant && customHeaderVariants.has(panel.headerVariant)) {
-    const customRenderer = customHeaderVariants.get(panel.headerVariant)!;
+  if (effectiveHeaderVariant && customHeaderVariants.has(effectiveHeaderVariant)) {
+    const customRenderer = customHeaderVariants.get(effectiveHeaderVariant)!;
     return <>{customRenderer(props)}</>;
   }
 
   // 3. Handle explicit suppression / shell variants
   if (
-    panel.headerVariant === "custom" ||
-    panel.headerVariant === "app-shell" ||
-    panel.headerVariant === "app-frame" ||
-    panel.headerVariant === "none" ||
+    effectiveHeaderVariant === "custom" ||
+    effectiveHeaderVariant === "app-shell" ||
+    effectiveHeaderVariant === "app-frame" ||
+    effectiveHeaderVariant === "none" ||
     panel.type === "app-frame" ||
     panel.variant === "app-frame"
   ) {
     return null;
   }
 
-  if (panel.headerVariant === "unified") {
+  if (effectiveHeaderVariant === "unified") {
     return <UnifiedHeader {...props} />;
   }
 

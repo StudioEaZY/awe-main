@@ -9,40 +9,47 @@ This document specifies the technical design, directory structure, and separatio
 ```
 src/
 ├── toolkit/                      <--- TIER 1: BAREMETAL CORE (Pure layout, spatial, windowing)
-│   ├── WorkspaceLayout.tsx        <--- Root layout shell orchestrating columns, zoning, and viewports
+│   ├── engine/                    <--- HEADLESS CORE (Zero React/Zustand/Lucide imports)
+│   │   ├── types.ts               <--- CorePanelDescriptor, SeamGrid, SeamZone, SeamDropPolicy, SeamZoneRule
+│   │   ├── layoutEngineAdapter.ts <--- Engine-agnostic LayoutEngineAdapter (enables 100% tree-shaking)
+│   │   ├── seamGrid.ts            <--- Non-guillotine 2D Track-Grid insertion, 7-step & pinwheel collapse, Divider Pushing
+│   │   ├── seamRules.ts           <--- Composable pure SeamZoneRule predicates (Low-H, No FULL·2P, Guillotine, BSP, Cap)
+│   │   ├── seamProfiles.ts        <--- 5 SeamGrid spatial rule profiles & SeamProfileRegistry
+│   │   ├── seamZoneEngine.ts      <--- 3-pass concentric 1P/2P/3P+/FULL seam solver + center-tab hit-tester
+│   │   ├── seamSerialization.ts   <--- Single-JSON SeamWorkspaceDocument v2 serializer & tiling validator
+│   │   ├── viewLifetimeManager.ts <--- Mount-once slot registry + 60fps geometry + deferred settled resize
+│   │   ├── visualizerRegistry.ts  <--- Pluggable multi-visualizer registry
+│   │   └── workspaceEngine.ts     <--- Headless SeamGrid & Floating SeamCluster store
+│   ├── WorkspaceLayout.tsx        <--- Engine-agnostic root layout shell + PersistentViewHost + VisualizerOverlayHost
+│   ├── seamEngineAdapter.tsx      <--- Opt-in tree-shakeable SeamGrid LayoutEngineAdapter factory
+│   ├── SeamGridRenderer.tsx       <--- Flat 2D CSS Grid & Divider Pushing gutter renderer for SeamGrid
+│   ├── PersistentViewHost.tsx     <--- Mount-once view host (geometry-overlay default / portal-pool)
+│   ├── ViewSlotAnchor.tsx         <--- Slot rect & visibility anchor inside PanelBody
+│   ├── VisualizerOverlayHost.tsx  <--- Tier 6 multi-visualizer HUD host
 │   ├── PanelWrapper.tsx           <--- Universal dragging header + interactive layout bar wrap
 │   ├── FloatingWindow.tsx         <--- Floating draggable viewport wrapper with 8-way resize
-│   ├── DropZoneOverlay.tsx        <--- Absolute D&D drag indicators overlay grid
-│   ├── PanelRegistry.ts           <--- Registry singleton to map JSON types to React components
+│   ├── DropZoneOverlay.tsx        <--- Legacy D&D peripheral overlay grid
+│   ├── PanelRegistry.ts           <--- Registry singleton to map types to components
 │   ├── WorkspaceContext.tsx       <--- React context for passing engine actions and metadata
 │   ├── EventBus.ts                <--- Decoupled message bus for multi-panel interactions
 │   ├── SpatialTracker.ts          <--- Bounding box geometry tracking service
-│   ├── types.ts                   <--- Minimal engine structures (Layout, Panel, Zones, Roles)
-│   ├── useWorkspaceState.ts       <--- Generic custom hook managing layouts & sizes persistence
-│   ├── primitives/                <--- The 4 panel primitives
-│   │   ├── PanelTitlebar.tsx      <--- Window move handle & controls (can be unified with Header)
-│   │   ├── PanelHeader.tsx        <--- Visual tab identity; stacks into tab bar
-│   │   ├── PanelHandle.tsx        <--- Docking trigger hotspot (docking only, not undock)
-│   │   └── PanelBody.tsx          <--- Pure content box; inward docking on Core panels
+│   ├── types.ts                   <--- React adapter types extending CorePanelDescriptor
+│   ├── useWorkspaceState.ts       <--- Workspace state hook backed by WorkspaceEngine
 │   └── zoning/                    <--- Layout zoning primitives
 │       ├── EaZYZoning.tsx         <--- The 1 Main Engine Primitive (App-frame & inward core docking)
 │       ├── types.ts               <--- Zoning component and node interfaces
 │       └── index.ts               <--- Core zoning exports
 │
-├── toolkit-extended/             <--- TIER 2: PRODUCTION RUNTIME & LAB (Can import from Core)
-│   ├── AppFrame.tsx               <--- Rigid host OS shell for nested child panels
+├── toolkit-extended/             <--- TIER 2: PRODUCTION RUNTIME (Can import from Core)
+│   ├── AppFrame.tsx               <--- OS-adaptive host shell delegating to injected LayoutEngineAdapter
+│   ├── engines/                   <--- Standalone alternative engines (createClassicIdeLayoutEngine — zero SeamGrid imports)
+│   ├── visualizers/               <--- Pluggable drop visualizers (SeamBandsVisualizer, CompassDockVisualizer, FlexSplitVisualizer)
 │   ├── ExtendedHeaders.tsx        <--- Customizable and collapsible desktop headers
 │   ├── ExtendedPanelHandle.tsx    <--- Grips and handles with context menu triggers
 │   ├── defaultCommands.ts         <--- Production window commands (registerProductionCommands)
 │   ├── zoning/                    <--- Extended zoning engines (Classic, Tabbed, Quadrant, Strip, Canvas)
 │   ├── animations/                <--- Spatial fluidity & .awe-leaf transition engine
-│   └── lab_learn/                 <--- OPT-IN LAB & LEARNING GROUND (@internal / @experimental)
-│       ├── systems/               <--- System 1/2/3 mental models & live system switchers
-│       ├── registry-manager/      <--- Command & panel inspection suite
-│       ├── panel-creator/         <--- Test panel mockup generator
-│       ├── plugins/               <--- Dynamic plugin manager modal
-│       ├── experiments/           <--- Experimental incubation testbeds
-│       └── labCommands.ts         <--- Dev diagnostic commands (registerLabLearnCommands)
+│   └── labs/                      <--- OPT-IN LAB & LEARNING GROUND (@internal / @experimental; SeamEdgeLineVisualizer)
 │
 ├── panels/                       <--- TIER 3: DOMAIN PANELS (Central repository for demos)
 │   ├── ViewportPanel.tsx          <--- Interactive drawing canvas
@@ -56,10 +63,8 @@ src/
 │
 ├── demos/                        <--- DEMO ENVIRONMENTS (Implementation layer)
 │   ├── shared-registry.ts         <--- Bootstrap registry helper for all shared panels
-│   ├── demo1-classic/             <--- Classic IDE multi-column docking
-│   ├── demo2-refined/             <--- Refined canvas-first UI with floating tools
-│   ├── demo3-eazy/                <--- EaZY Zoning with inward docking
-│   └── demo4-testing/             <--- Component Injection & Slot Testing Lab
+│   ├── demo1-classic/             <--- Classic IDE multi-rail docking
+│   └── demo3-eazy/                <--- EaZY Zoning with inward docking (Primary Default)
 │
 ├── dev/                          <--- DEVELOPER SUITE (Zero coupling with engine)
 │   ├── DevRoot.tsx                <--- Root orchestrator for keyboard shortcuts & modals
@@ -222,6 +227,10 @@ Instead of a monolithic test file, invariant tests are partitioned into domain-s
 * **`14-tab-variants.ts`**: Tab undock variant preservation and single-tab auto-resolution.
 * **`15-dock-integrity.ts`**: Docking integrity, self-drop detection for peeled containers, empty-space cancellation (preventing auto-undock bugs), and stacked tab variant/grip retention.
 * **`16-collapse-engine.ts`**: Pre-collapse geometry capture, state restoration normalization, orientation-aware line/tab-strip/radial-hub collapse math.
+* **`19a-seam-grid-math.ts`**: Role-aware 5-zone vs 4-zone SeamGrids, symmetric 2D insertion, pinwheel collapse, Divider Pushing cascade, empty AppFrame body preservation, and duplicate cell immunity.
+* **`19b-seam-zones-and-serialization.ts`**: Concentric `1P` / `2P` / `3P+` / `FULL` zone solving, Floating SeamCluster auto-dissolve, docked-to-docked redocking, and Single-JSON `SeamWorkspaceDocument v2` round-trips.
+* **`19c-lifetime-and-deferred-resize.ts`**: Deferred settled resize notifications, `geometry-overlay` ↔ `portal-pool` lifetime modes, and multi-visualizer sorting.
+* **`19d-seam-profiles-and-rules.ts`**: 5 SeamGrid spatial profiles, composable `SeamZoneRule[]` (`Low-H`, `No FULL·2P`, `Guillotine`, `Alternating H/V`, `Static 2x2`, per-panel `state.seamRules`), and standalone zero-SeamGrid `ClassicIDE` adapter.
 
 ### 2. Standalone & Aggregated Execution
 Each test suite can be run independently or via the master runner:

@@ -41,6 +41,10 @@ import {
   runCollapseEngineSuite,
   runControlOwnershipSuite,
   runLeafAnimationsSuite,
+  runSeamGridMathSuite,
+  runSeamZonesAndSerializationSuite,
+  runLifetimeAndDeferredResizeSuite,
+  runSeamProfilesAndRulesSuite,
 } from './invariants';
 
 console.log(`${BOLD}====================================================${RESET}`);
@@ -66,6 +70,10 @@ runDockIntegritySuite();
 runCollapseEngineSuite();
 runControlOwnershipSuite();
 runLeafAnimationsSuite();
+runSeamGridMathSuite();
+runSeamZonesAndSerializationSuite();
+runLifetimeAndDeferredResizeSuite();
+runSeamProfilesAndRulesSuite();
 
 // Print summary and exit with status code
 printSummaryAndExit('ENGINE INVARIANT TESTS');

@@ -27,6 +27,8 @@ export * from './history/TransactionHistoryStore';
 export * from './adapters/CommandAdapters';
 export * from './headers';
 export * from './animations';
+export * from './visualizers';
+export * from './engines';
 
 // Opt-in Developer Labs & Diagnostics Subsystem (@internal / @experimental)
 export * as labs from './labs';

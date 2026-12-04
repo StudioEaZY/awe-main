@@ -33,13 +33,13 @@ export function runPanelGripsSuite() {
 
     // In Demo 3 / EaZY Zoning:
     // standard: dots-2x3
-    // core: hamburger (3 stacked lines)
+    // core: dots-3x3 (3x3 dotted grid)
     // window: full-width (2-row dynamic dot strip across full width)
     if (resolvePanelGripType(stdPanel, undefined, true) !== 'dots-2x3') {
       throw new Error('EaZY Zoning standard panel grip must be dots-2x3');
     }
-    if (resolvePanelGripType(corePanel, undefined, true) !== 'hamburger') {
-      throw new Error('EaZY Zoning core panel grip must be hamburger');
+    if (resolvePanelGripType(corePanel, undefined, true) !== 'dots-3x3') {
+      throw new Error('EaZY Zoning core panel grip must be dots-3x3');
     }
     if (resolvePanelGripType(winPanel, undefined, true) !== 'full-width') {
       throw new Error('EaZY Zoning window panel grip must be full-width');
@@ -111,9 +111,9 @@ export function runPanelGripsSuite() {
       },
     };
 
-    // When tab-explorer is active (core), grip must resolve to hamburger in EaZY mode
-    if (resolvePanelGripType(stackedContainer, undefined, true) !== 'hamburger') {
-      throw new Error('Active core tab must resolve to hamburger in EaZY mode');
+    // When tab-explorer is active (core), grip must resolve to dots-3x3 in EaZY mode
+    if (resolvePanelGripType(stackedContainer, undefined, true) !== 'dots-3x3') {
+      throw new Error('Active core tab must resolve to dots-3x3 in EaZY mode');
     }
 
     // Switch active tab to tab-tools (standard)
@@ -125,9 +125,9 @@ export function runPanelGripsSuite() {
       },
     };
 
-    // When tab-tools is active (standard), grip must resolve to dots-2x3 in EaZY mode, NOT hamburger!
+    // When tab-tools is active (standard), grip must resolve to dots-2x3 in EaZY mode, NOT dots-3x3!
     if (resolvePanelGripType(stackedWithStandardActive, undefined, true) !== 'dots-2x3') {
-      throw new Error('Active standard tab inside core container must resolve to dots-2x3, not container hamburger');
+      throw new Error('Active standard tab inside core container must resolve to dots-2x3, not container dots-3x3');
     }
 
     // Switch active tab to a window panel tab (window)

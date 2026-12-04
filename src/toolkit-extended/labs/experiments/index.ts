@@ -2,6 +2,11 @@ import ExperimentalZoningLab from './ExperimentalZoningLab';
 import { globalZoningRegistry } from '../../zoning/ZoningRegistry';
 
 export { default as ExperimentalZoningLab } from './ExperimentalZoningLab';
+export {
+  SeamEdgeLineVisualizer,
+  SEAM_EDGE_LINE_VISUALIZER_ID,
+  registerSeamEdgeLineExperiment,
+} from './SeamEdgeLineVisualizer';
 
 /**
  * Registers ExperimentalZoningLab in the globalZoningRegistry.

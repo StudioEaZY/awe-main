@@ -28,6 +28,10 @@
     "test:invariants:collapse": "tsx scripts/invariants/16-collapse-engine.ts",
     "test:invariants:controls": "tsx scripts/invariants/17-control-ownership.ts",
     "test:invariants:animations": "tsx scripts/invariants/18-leaf-animations.ts",
+    "test:invariants:seam-math": "tsx scripts/invariants/19a-seam-grid-math.ts",
+    "test:invariants:seam-zones": "tsx scripts/invariants/19b-seam-zones-and-serialization.ts",
+    "test:invariants:seam-lifetime": "tsx scripts/invariants/19c-lifetime-and-deferred-resize.ts",
+    "test:invariants:seam-profiles": "tsx scripts/invariants/19d-seam-profiles-and-rules.ts",
     "test:unslop": "tsx scripts/run-unslop.ts",
     "test": "tsx scripts/verify-architecture.ts && tsx scripts/test-engine-invariants.ts && npm run test:unslop",
     "lint": "tsx scripts/verify-architecture.ts && tsx scripts/test-engine-invariants.ts && npm run test:unslop && tsc --noEmit"

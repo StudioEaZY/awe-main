@@ -10,10 +10,8 @@ The Adaptive Workspace Engine provides a multi-demo configuration system for val
 
 ```
 src/demos/
-├── demo1-classic/     # Traditional multi-column IDE layout
-├── demo2-refined/     # Spatial floating viewport with minimal handle styling
-├── demo3-eazy/        # EaZY Zoning with rigid App Frame root
-├── demo4-testing/     # Interactive Component Injection & Slot Testing Lab
+├── demo1-classic/     # Traditional multi-column IDE layout (5 peripheral zones + center deck)
+├── demo3-eazy/        # EaZY Zoning with rigid App Frame root (Primary Default)
 ├── shared-registry.ts # Shared panel component registrations
 └── demoPayloadOptions.tsx
 ```
@@ -25,33 +23,22 @@ src/demos/
 ### 1. Demo 3: EaZY Zoning (`demo3-eazy`) — [PRIMARY DEFAULT FOCUS]
 - **Status**: **Default Active Workspace**. Currently under active refinement by the developer.
 - **Model**: App-Frame-first architecture where the outer shell represents the rigid desktop window.
-- **Zoning Model**: Hierarchical, addressable node-based layout. Panels dock inward into the Core panel body (`top`, `bottom`, `left`, `right`, `center`), multi-pane splits maintain proportional weights, and floating windows operate with zero layout shift.
-- **Features**: Rigid host shell (`app-frame`), inward core canvas docking, full-screen viewport toggling, and multi-process popout.
+- **Zoning Model**: Addressable SeamGrid 2D Track-Grid layout (`SeamZoneRule[]` profiles). Panels dock inward into Core panel bodies (`top`, `bottom`, `left`, `right`, contextual header/handle tab stacking), splits maintain proportional weights across Divider Pushing cascades, and floating windows auto-float in open space or form transient SeamClusters.
+- **Features**: Rigid OS-adaptive host shell (`app-frame`), inward core canvas docking, contextual handle/tab-strip tab promotion with permanent auto-revert memory, full-screen viewport toggling, and multi-process popout.
 
-### 2. Demo 1: Classic IDE (`demo1-classic`) — [LEGACY / REFERENCE]
-- **Status**: Preserved historical reference layout.
-- **Model**: Fixed multi-column docking with resizable edge dividers.
-- **Zones**: Dedicated peripheral `left`, `right`, and `bottom` layout columns alongside a central core canvas.
+### 2. Demo 1: Classic IDE (`demo1-classic`) — [REFERENCE]
+- **Status**: Preserved reference layout.
+- **Model**: Fixed multi-rail docking (`ClassicIdeZoning`) with resizable dividers.
+- **Zones**: Peripheral `top`, `left`, `right`, and `bottom` layout rails alongside a central core deck.
 - **Features**: Tab stacking on drop, tab drag-out to floating window, double-click tab undocking, and persistent column widths.
-
-### 3. Demo 2: Refined Spatial Canvas (`demo2-refined`) — [CANVAS FOCUS]
-- **Status**: Secondary canvas sandbox.
-- **Model**: Canvas-first workspace with unconstrained floating tool windows.
-- **Features**: Minimalist top-edge grab handles, icon-only toolbar collapse, coordinate tracking, and window layering.
-
-### 4. Demo 4: Component Injection & Slot Testing Lab (`demo4-testing`) — [TEST LAB]
-- **Status**: Architectural test bench.
-- **Model**: Architectural verification workspace for testing panel content resolution.
-- **Features**: Live validation of the 3 injection pathways (Direct Children Slot, Descriptor Slot `panel.component`, and Global Registry lookup), runtime inward docking toggle, live floating coordinate inspection, and instant layout state resetting.
 
 ---
 
 ## 🎯 Why Zoning Differs Across Demos
 
-Zoning is fundamentally different depending on the demo's architectural intent:
-- **Peripheral Zoning (Classic IDE)**: Divides the screen into 4 fixed border zones (`left`, `right`, `bottom`, `center`). Panels can only attach to their respective perimeter columns.
-- **Floating Spatial Mode (Refined UI)**: Ignores fixed zones in favor of floating window coordinates and z-index ordering across a full-screen canvas.
-- **EaZY Zoning (Modern Desktop)**: Uses an isolated, recursive spatial relationship model per-node. Leaves and splits are addressed locally (e.g. `A`, `B2`, `C1.3`), proportional weights are preserved across browser window resizing, and the core panel allows recursive inward splits without disrupting sibling containers.
+Zoning reflects two complementary spatial models:
+- **Peripheral Zoning (Classic IDE)**: Divides the workspace into fixed border rails (`top`, `left`, `right`, `bottom`, `center`). Panels attach to perimeter rails.
+- **EaZY Zoning (Modern Desktop / SeamGrid)**: Uses a recursive flat 2D Track-Grid per container with symmetric interior seams, protected Core subheader chrome, proportional weight preservation, and pluggable `LayoutEngineAdapter` swapping.
 
 ---
 

@@ -238,9 +238,9 @@ Panels customize their header rendering through the \`headerVariant\` property:
 
 All docking handles are governed by the baremetal registry (\`/src/toolkit/GripRegistry.tsx\` & \`/src/toolkit/PanelHandle.tsx\`):
 - **Standard Panels (\`dots-2x3\`)**: Compact 6-dot matrix (2 rows of 3 horizontal, or 3 rows of 2 vertical).
-- **Core Panels (\`dots-3x3\`)**: 9-dot tactile matrix (3x3 grid) as default in base toolkit; dynamically maps to \`hamburger\` in Demo 3 EaZY mode.
+- **Core Panels (\`dots-3x3\`)**: 9-dot tactile matrix (3x3 grid) as the main default across both base toolkit and Demo 3 EaZY mode.
 - **Group Window Panels (\`full-width\`)**: Dynamic 2-row dot matrix extending horizontally across the entire width with edge padding. The dot count dynamically grows as width expands (\`Math.floor(usableWidth / unit)\`) without stretching or distortion. Paired with a conservative 16px subheader (\`WindowHeader\`) relying on the titlebar for moving/dragging.
-- **Core Panels in Demo 3 (\`hamburger\`)**: 3-line stacked indicator (\`-\`, \`-\`, \`-\`).
+- **Hamburger (\`hamburger\`)**: Optional 3-line stacked indicator available in \`GripRegistry\` via \`state.gripType = 'hamburger'\` or \`mapVariant\`.
 
 ### Developer Grip Customization
 

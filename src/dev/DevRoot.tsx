@@ -1,6 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import DevPill from './DevPill';
 import DevHubModal, { DevTab } from './DevHubModal';
+import VisualizerDebugHud from './VisualizerDebugHud';
+import {
+  copyTextToClipboard,
+  formatVisualizerDebugMarkdown,
+  visualizerTelemetryStore,
+} from './visualizerTelemetry';
 import { TouchSimulatorOverlay } from '../toolkit-extended/labs';
 
 interface DevRootProps {
@@ -15,10 +21,34 @@ export default function DevRoot({ activeDemo, onSwitchDemo, enabled = true }: De
 
   useEffect(() => {
     if (!enabled) return;
+    visualizerTelemetryStore.init();
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      // F8: Freeze & Copy Visualizer Debug Snapshot (works mid-drag!)
+      if (e.key === 'F8') {
+        e.preventDefault();
+        const snap = visualizerTelemetryStore.captureSnapshot();
+        if (snap) {
+          const md = formatVisualizerDebugMarkdown(snap.frame, { activeDemo });
+          void copyTextToClipboard(md).then((ok) => {
+            visualizerTelemetryStore.showToast(
+              ok
+                ? `✓ Copied Visualizer Snapshot (${snap.label})`
+                : `Captured ${snap.label} (open Viz Debug to copy)`
+            );
+          });
+        } else {
+          visualizerTelemetryStore.showToast('No visualizer frame captured yet — drag a panel first');
+        }
+      }
+      // Alt + Shift + V: Visualizer DevTools
+      else if (e.altKey && e.shiftKey && e.key.toLowerCase() === 'v') {
+        e.preventDefault();
+        setActiveTab('visualizer');
+        setIsOpen(true);
+      }
       // Alt + Shift + M: Dev Menu Hub
-      if (e.altKey && e.shiftKey && e.key.toLowerCase() === 'm') {
+      else if (e.altKey && e.shiftKey && e.key.toLowerCase() === 'm') {
         e.preventDefault();
         setActiveTab('shortcuts');
         setIsOpen((prev) => !prev);
@@ -44,13 +74,14 @@ export default function DevRoot({ activeDemo, onSwitchDemo, enabled = true }: De
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [enabled, isOpen]);
+  }, [enabled, isOpen, activeDemo]);
 
   if (!enabled) return null;
 
   return (
     <>
       <TouchSimulatorOverlay />
+      <VisualizerDebugHud />
       <DevPill
         onOpenMenu={() => {
           setActiveTab('shortcuts');

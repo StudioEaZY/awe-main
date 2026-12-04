@@ -132,6 +132,8 @@ export class TabManager {
 
   /**
    * Closes a tab from a stacked panel.
+   * When reduced to 1 remaining tab on an auto-promoted stack, immediately reverts to a regular
+   * non-tabbed panel if floating, or sets `pendingAutoResolveOnFloat` so it reverts when undocked later.
    */
   public static closeTab(
     panel: Panel,
@@ -144,6 +146,84 @@ export class TabManager {
     let nextActiveId = panel.state?.activeTabId;
     if (nextActiveId === tabId) {
       nextActiveId = filtered[0]?.id || '';
+    }
+
+    const isManual = panel.state?.stackSource === 'manual';
+    const isFloating = panel.zone === 'floating' || Boolean(panel.floatingPos);
+    const shouldAutoRevert = Boolean(
+      !isManual && (panel.state?.autoPromotedTabStrip || panel.state?.isAutoStack)
+    );
+
+    if (filtered.length === 1 && shouldAutoRevert) {
+      if (isFloating) {
+        const remainingTab = filtered[0];
+        const remainingVariant: PanelVariant =
+          remainingTab.variant ||
+          (remainingTab.state?.originalVariant as PanelVariant) ||
+          panel.variant ||
+          'standard';
+        const remainingHeader =
+          remainingTab.headerVariant ||
+          remainingTab.state?.headerVariant ||
+          panel.headerVariant;
+
+        if (!panel.state) panel.state = {};
+        const cleanedState = {
+          ...panel.state,
+          ...(remainingTab.state || {}),
+          isTab: false,
+          tabs: undefined,
+          activeTabId: undefined,
+          stackSource: undefined,
+          isAutoStack: undefined,
+          autoPromotedTabStrip: undefined,
+          pendingAutoResolveOnFloat: undefined,
+          orientation:
+            remainingVariant === 'core' || remainingVariant === 'window'
+              ? 'col'
+              : remainingTab.state?.orientation ?? panel.state?.orientation,
+        };
+        panel.state = cleanedState;
+
+        globalTabEventBus.publish({
+          type: 'tab:closed',
+          payload: { panelId: panel.id, closedTabId: tabId, activeTabId: remainingTab.id },
+          sourcePanelId: panel.id,
+        });
+
+        if (onUpdate) {
+          onUpdate(panel.id, {
+            title: remainingTab.title || panel.title,
+            type: remainingTab.type || panel.type,
+            variant: remainingVariant,
+            headerVariant: remainingHeader,
+            component: (remainingTab as any).component || panel.component,
+            state: cleanedState,
+          });
+        }
+        return;
+      }
+
+      if (!panel.state) panel.state = {};
+      const nextState = {
+        ...panel.state,
+        tabs: filtered,
+        activeTabId: nextActiveId,
+        isTab: true,
+        pendingAutoResolveOnFloat: true,
+      };
+      panel.state = nextState;
+
+      globalTabEventBus.publish({
+        type: 'tab:closed',
+        payload: { panelId: panel.id, closedTabId: tabId, activeTabId: nextActiveId },
+        sourcePanelId: panel.id,
+      });
+
+      if (onUpdate) {
+        onUpdate(panel.id, { state: nextState });
+      }
+      return;
     }
 
     if (!panel.state) {
@@ -369,6 +449,7 @@ export class TabManager {
             activeTabId: undefined,
             stackSource: undefined,
             isAutoStack: undefined,
+            autoPromotedTabStrip: undefined,
             pendingAutoResolveOnFloat: undefined,
             orientation: (remainingVariant === 'core' || remainingVariant === 'window') ? 'col' : remainingTab.state?.orientation,
           },
@@ -421,7 +502,8 @@ export class TabManager {
 
     if (
       !isManual &&
-      (panel.state?.pendingAutoResolveOnFloat || (panel.state?.isAutoStack && tabs.length <= 1))
+      (panel.state?.pendingAutoResolveOnFloat ||
+        ((panel.state?.autoPromotedTabStrip || panel.state?.isAutoStack) && tabs.length <= 1))
     ) {
       const singleTab = tabs[0];
       const resolvedVariant: PanelVariant =
@@ -447,6 +529,7 @@ export class TabManager {
           activeTabId: undefined,
           stackSource: undefined,
           isAutoStack: undefined,
+          autoPromotedTabStrip: undefined,
           pendingAutoResolveOnFloat: undefined,
           orientation: (resolvedVariant === 'core' || resolvedVariant === 'window') ? 'col' : singleTab?.state?.orientation,
         },

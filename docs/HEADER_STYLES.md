@@ -162,7 +162,7 @@ Core Panels dynamically measure available container width via an active `ResizeO
 Every panel handle resolves its visual DOM through `globalGripRegistry` (`/src/toolkit/GripRegistry.tsx`):
 - **Standard**: Compact 6-dot matrix (`dots-2x3`).
 - **Window**: Dynamic 2-row dot strip that dynamically computes how many dots fit across container width (`full-width`).
-- **Core (Demo 3 EaZY Zoning)**: 3-line stacked indicator (`hamburger`).
+- **Core (Default & Demo 3 EaZY Zoning)**: 9-dot tactile 3x3 grid (`dots-3x3`). (`hamburger` remains available as an opt-in grip.)
 
 ### Customizing Grips via Code:
 ```typescript

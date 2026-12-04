@@ -1,4 +1,5 @@
 // Baremetal Toolkit Core Exports
+export * from './engine';
 export * from './types';
 export * from './PanelTitlebar';
 export * from './PanelHeader';
@@ -8,6 +9,11 @@ export * from './PanelSubheader';
 export { default as PanelWrapper } from './PanelWrapper';
 export * from './PanelWrapper';
 export * from './PanelNestedContainer';
+export * from './SeamGridRenderer';
+export * from './seamEngineAdapter';
+export * from './ViewSlotAnchor';
+export * from './PersistentViewHost';
+export * from './VisualizerOverlayHost';
 export * from './PanelHeaders';
 export { default as FloatingWindow } from './FloatingWindow';
 export { default as DropZoneOverlay } from './DropZoneOverlay';

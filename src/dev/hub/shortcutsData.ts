@@ -26,6 +26,22 @@ export const SHORTCUTS_DATA: readonly ShortcutItem[] = [
     description: 'Jump directly to the living architectural specifications and engine invariant documentation.' 
   },
   { 
+    id: 'viz-debug', 
+    name: 'Visualizer DevTools Inspector', 
+    category: 'global', 
+    shortcut: 'Alt + Shift + V', 
+    action: 'Open Viz Debug Tab', 
+    description: 'Inspect active/last-hovered drop zones, toggle the live drag HUD, and copy Markdown/JSON reports.' 
+  },
+  { 
+    id: 'viz-snapshot', 
+    name: 'Capture & Copy Visualizer Snapshot', 
+    category: 'global', 
+    shortcut: 'F8', 
+    action: 'Freeze & Copy Mid-Drag', 
+    description: 'Captures the current drag frame (or last hovered zone) and copies a formatted Markdown report to clipboard.' 
+  },
+  { 
     id: 'reset', 
     name: 'Reset Workspace Layout', 
     category: 'global', 
