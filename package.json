@@ -1,8 +1,15 @@
 {
-  "name": "react-example",
+  "name": "awe-workspace-engine",
   "private": true,
-  "version": "0.0.0",
+  "version": "2.0.0",
   "type": "module",
+  "exports": {
+    ".": "./src/toolkit/index.ts",
+    "./core": "./src/toolkit/index.ts",
+    "./core/engine": "./src/toolkit/engine/index.ts",
+    "./core/styles.css": "./src/toolkit/styles.css",
+    "./extended": "./src/toolkit-extended/index.ts"
+  },
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
     "build": "vite build",

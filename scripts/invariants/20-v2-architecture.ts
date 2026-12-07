@@ -40,6 +40,9 @@ import { ShapeRegistry } from '../../src/toolkit/ShapeRegistry';
 import { isPointInPolygon, splineToSvgPath } from '../../src/toolkit/splineMath';
 import { WorkspaceHistoryAdapter } from '../../src/toolkit-extended/history/WorkspaceHistoryAdapter';
 import { InterleavedHistoryCoordinator } from '../../src/toolkit-extended/history/InterleavedHistoryCoordinator';
+import * as AweCorePkg from '@awe/core';
+import * as AweCoreEnginePkg from '@awe/core/engine';
+import * as AweExtendedPkg from '@awe/extended';
 import type { Panel } from '../../src/toolkit/types';
 
 function assert(cond: unknown, msg: string): asserts cond {
@@ -765,6 +768,13 @@ export function runV2ArchitectureSuite() {
     assert(s3.coord.requestUndo().prompted === 'layout-to-document-hint', '8th undo warns entering document');
     for (let i = 0; i < 7; i++) assert(s3.coord.requestUndo().performed === 'document', 'Undoes 7 document changes');
     assert(s3.coord.requestUndo().prompted === 'document-to-layout-gate', 'Hitting buried 15 layout run shows Doc->Layout gate');
+  });
+
+  it('Package entry points @awe/core, @awe/core/engine, and @awe/extended resolve cleanly', () => {
+    assert(typeof AweCorePkg.definePanel === 'function', '@awe/core exports definePanel');
+    assert(typeof AweCoreEnginePkg.WorkspaceEngine === 'function', '@awe/core/engine exports WorkspaceEngine');
+    assert(typeof AweExtendedPkg.createStandardWorkspace === 'function', '@awe/extended exports createStandardWorkspace');
+    assert(typeof AweExtendedPkg.InterleavedHistoryCoordinator === 'function', '@awe/extended exports InterleavedHistoryCoordinator');
   });
 }
 

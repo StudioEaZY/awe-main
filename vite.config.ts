@@ -17,6 +17,10 @@ export default defineConfig(() => {
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
+        '@awe/core/engine': path.resolve(__dirname, 'src/toolkit/engine/index.ts'),
+        '@awe/core/styles.css': path.resolve(__dirname, 'src/toolkit/styles.css'),
+        '@awe/core': path.resolve(__dirname, 'src/toolkit/index.ts'),
+        '@awe/extended': path.resolve(__dirname, 'src/toolkit-extended/index.ts'),
         '@awe-modules': path.resolve(__dirname, 'src/demos/demo3-eazy/awe-modules'),
       },
     },

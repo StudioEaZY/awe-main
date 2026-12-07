@@ -1,0 +1,17 @@
+{
+  "name": "@awe/core",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./index.ts",
+  "types": "./index.ts",
+  "exports": {
+    ".": "./index.ts",
+    "./engine": "./engine.ts",
+    "./styles.css": "../../src/toolkit/styles.css"
+  },
+  "peerDependencies": {
+    "react": ">=18.0.0",
+    "react-dom": ">=18.0.0"
+  }
+}

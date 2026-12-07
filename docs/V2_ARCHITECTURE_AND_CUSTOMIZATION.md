@@ -84,3 +84,18 @@ const ToolsBlueprint = defineStandardRailPanel({
   - Standalone shortcuts default to `'Ctrl+Z'` / `'Ctrl+Shift+Z'` and can be rebound via `undoShortcut` / `redoShortcut` or `globalCommandRegistry.assignShortcut`.
 - **In-Panel Body History (`usePanelBodyHistory`)**: Deep-customization panels call `recordBodyChange(description, before, after, apply)` to share the workspace `Ctrl+Z` / `Ctrl+Shift+Z` stack.
 - **Resilient Touch Mode Hitboxes (`src/toolkit/styles.css`)**: `[data-awe-touch-mode="true"]` and `[data-awe-simulated-touch="true"]` expand pointer hitboxes via zero-distortion `::after` hit-slop overlays on `[data-awe-handle="true"]`, `[data-awe-seam-handle="true"]`, `[data-awe-collapse-rail="true"]`, and minimum `36px` touch targets on tabs and window control buttons.
+
+---
+
+## 8. Package Entry Points (`@awe/core` & `@awe/extended`)
+
+AWE exposes clean package boundaries without altering internal folder layout:
+
+- **Internal / Monorepo Aliases** (`tsconfig.json` `paths` + `vite.config.ts` `resolve.alias`):
+  - `@awe/core` -> `src/toolkit/index.ts`
+  - `@awe/core/engine` -> `src/toolkit/engine/index.ts` (headless pure TypeScript engine, zero React/DOM)
+  - `@awe/core/styles.css` -> `src/toolkit/styles.css`
+  - `@awe/extended` -> `src/toolkit-extended/index.ts`
+- **Local Package Manifests (`packages/awe-core`, `packages/awe-extended`) & Root `exports`**:
+  - External Vite/TypeScript apps can depend on `file:../awe_main/packages/awe-core` (`@awe/core`) and `file:../awe_main/packages/awe-extended` (`@awe/extended`), or import subpaths from the root package (`awe-workspace-engine/core`, `awe-workspace-engine/extended`).
+  - Keep app customizations in `awe-modules/` and `definePanel()` blueprints so syncing upstream updates stays conflict-free.

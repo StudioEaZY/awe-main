@@ -18,6 +18,18 @@
     "paths": {
       "@/*": [
         "./*"
+      ],
+      "@awe/core": [
+        "./src/toolkit/index.ts"
+      ],
+      "@awe/core/engine": [
+        "./src/toolkit/engine/index.ts"
+      ],
+      "@awe/core/styles.css": [
+        "./src/toolkit/styles.css"
+      ],
+      "@awe/extended": [
+        "./src/toolkit-extended/index.ts"
       ]
     },
     "allowImportingTsExtensions": true,
