@@ -27,7 +27,7 @@ import {
   GripHorizontal,
 } from 'lucide-react';
 import { usePanelContext } from '../toolkit/WorkspaceContext';
-import { registerOrientationBodyResponder } from '../toolkit-extended/headers/orientationHandshake';
+import { StandardPanelShell } from '../toolkit-extended';
 
 interface ToolItem {
   id: string;
@@ -97,40 +97,17 @@ export default function GraphicToolsPanel() {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const isHorizontal = panelCtx?.panel?.state?.orientation === 'row';
 
-  // Zig-style orientation responder: replies with measured layout metrics
-  useEffect(() => {
-    if (!panelCtx?.panel?.id) return;
-    const unsubscribe = registerOrientationBodyResponder(panelCtx.panel.id, (target) => {
-      const isRow = target === 'row';
-      if (isRow) {
-        return {
-          width: Math.max(420, TOOLS.length * 36 + 40),
-          height: 72,
-        };
-      }
-      return {
-        width: isDoubleColumn ? 80 : 48,
-        height: Math.max(380, TOOLS.length * 36 + 60),
-      };
-    });
-    return () => unsubscribe();
-  }, [panelCtx?.panel?.id, isDoubleColumn]);
-
-  useEffect(() => {
-    // When resizing or toggling column mode, update window size if floating
-    if (panelCtx?.updateWindowSize) {
-      if (isHorizontal) {
-        panelCtx.updateWindowSize(Math.max(400, TOOLS.length * 36 + 20), 46);
-      } else {
-        if (isDoubleColumn) {
-          panelCtx.updateWindowSize(80, Math.max(400, (TOOLS.length / 2) * 36 + 50)); // 2 columns width
-        } else {
-          panelCtx.updateWindowSize(46, Math.max(400, TOOLS.length * 36 + 50)); // 1 column width
-        }
-      }
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isDoubleColumn, isHorizontal]);
+  const horizontalToolsSize = React.useMemo(
+    () => ({ width: Math.max(420, TOOLS.length * 36 + 20), height: 46 }),
+    []
+  );
+  const verticalToolsSize = React.useMemo(
+    () => (cols: number) => ({
+      width: cols > 1 ? 80 : 46,
+      height: Math.max(400, (TOOLS.length / (cols > 1 ? 2 : 1)) * 36 + 50),
+    }),
+    []
+  );
 
   // Click outside to close submenus
   useEffect(() => {
@@ -166,9 +143,21 @@ export default function GraphicToolsPanel() {
   };
 
   return (
-    <div ref={wrapperRef} className={`w-full h-full flex ${isHorizontal ? 'flex-row items-center px-1' : 'flex-col'} bg-white dark:bg-[#151515] text-neutral-600 dark:text-neutral-400 p-1 relative font-sans`}>
+    <StandardPanelShell
+      verticalSize={verticalToolsSize}
+      horizontalSize={horizontalToolsSize}
+      columns={isDoubleColumn ? 2 : 1}
+      className="bg-white dark:bg-[#151515]"
+    >
+    <div
+      ref={wrapperRef}
+      style={{
+        maxWidth: isHorizontal ? undefined : panelCtx?.panel?.zone === 'floating' ? undefined : isDoubleColumn ? 80 : 46,
+      }}
+      className={`w-full max-w-full min-w-0 h-full flex ${isHorizontal ? 'flex-row items-center px-1' : 'flex-col items-center'} bg-white dark:bg-[#151515] text-neutral-600 dark:text-neutral-400 p-1 relative font-sans overflow-hidden`}
+    >
       {/* Tools Grid */}
-      <div className={`${isHorizontal ? 'flex flex-row gap-[2px]' : `grid gap-[2px] ${isDoubleColumn ? 'grid-cols-2' : 'grid-cols-1'}`}`}>
+      <div className={`${isHorizontal ? 'flex flex-row gap-[2px]' : `grid gap-[2px] w-full max-w-full justify-items-center ${isDoubleColumn ? 'grid-cols-2' : 'grid-cols-1'}`}`}>
         {TOOLS.map((tool) => {
           // If it's a group, find the currently selected subtool to use as its icon
           let ActiveIcon = tool.icon;
@@ -246,10 +235,13 @@ export default function GraphicToolsPanel() {
       <div className="flex-1" />
 
       {!isHorizontal && (
-        <div className="flex justify-center items-center mt-2 pt-2 border-t border-neutral-200 dark:border-neutral-800">
-          <button 
+        <div
+          style={{ maxWidth: isDoubleColumn ? 72 : 38 }}
+          className="w-full max-w-full min-w-0 flex justify-center items-center mt-2 pt-2 border-t border-neutral-200 dark:border-neutral-800 shrink-0 overflow-hidden"
+        >
+          <button
             onClick={() => setIsDoubleColumn(!isDoubleColumn)}
-            className="w-full flex justify-center py-1 hover:bg-neutral-100 dark:hover:bg-[#222] rounded text-neutral-400 transition-colors"
+            className="w-full max-w-full min-w-0 flex justify-center py-1 hover:bg-neutral-100 dark:hover:bg-[#222] rounded text-neutral-400 transition-colors cursor-pointer"
             title="Toggle Column Layout"
           >
             {isDoubleColumn ? <ChevronsRight size={14} /> : <ChevronsLeft size={14} />}
@@ -257,5 +249,6 @@ export default function GraphicToolsPanel() {
         </div>
       )}
     </div>
+    </StandardPanelShell>
   );
 }

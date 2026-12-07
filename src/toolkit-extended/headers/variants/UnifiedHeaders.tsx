@@ -71,11 +71,21 @@ export const UnifiedDesktopHeader: React.FC<UnifiedDesktopHeaderProps> = ({
     return () => observer.disconnect();
   }, []);
 
+  const isSide = panel.variant === 'standard' && panel.state?.orientation === 'row';
+  const sizing = panel.state?.sizing;
+  const discreteWidths = Array.isArray(sizing?.discreteWidths) ? sizing.discreteWidths : undefined;
+  const discreteIdx = typeof panel.state?.activeDiscreteIdx === 'number' ? panel.state.activeDiscreteIdx : 0;
+  const intrinsicMaxWidth =
+    !isFloating && panel.variant === 'standard' && !isSide && sizing?.dockedSizing !== 'flex'
+      ? (discreteWidths?.[discreteIdx] ?? (typeof sizing?.minWidth === 'number' ? sizing.minWidth : panel.state?.collapsedSize))
+      : undefined;
+
   const isTabbed = Boolean(panel.state?.isTab || panel.state?.tabs?.length > 1);
 
   // Dynamic window controls up to 3 max; X is always preserved
-  const showOrientationBtn = containerWidth >= 230 && isFloating;
-  const showMaximizeBtn = containerWidth >= 170 && Boolean(onToggleFullScreen);
+  const effectiveWidth = intrinsicMaxWidth !== undefined ? Math.min(containerWidth, intrinsicMaxWidth) : containerWidth;
+  const showOrientationBtn = effectiveWidth >= 230 && isFloating;
+  const showMaximizeBtn = effectiveWidth >= 170 && Boolean(onToggleFullScreen);
   const showCloseBtn = Boolean(onClose);
 
   let controlButtonsCount = 0;
@@ -90,8 +100,12 @@ export const UnifiedDesktopHeader: React.FC<UnifiedDesktopHeaderProps> = ({
 
   const titleChars = (panel.title || '').length;
   const estimatedTitleWidth = Math.max(30, titleChars * 7.5 + 16);
-  const availableTitleHeadroom = containerWidth - occupiedWidth;
-  const canShowTitle = !isTabbed && availableTitleHeadroom >= estimatedTitleWidth;
+  const availableTitleHeadroom = effectiveWidth - occupiedWidth;
+  const canShowTitle =
+    !isTabbed &&
+    !isSide &&
+    (intrinsicMaxWidth === undefined || intrinsicMaxWidth > 96) &&
+    availableTitleHeadroom >= estimatedTitleWidth;
 
   const currentOrientation: PanelOrientation = (panel.state?.orientation as PanelOrientation) || 'col';
 
@@ -139,12 +153,17 @@ export const UnifiedDesktopHeader: React.FC<UnifiedDesktopHeaderProps> = ({
   return (
     <div
       ref={containerRef}
+      style={intrinsicMaxWidth ? { maxWidth: intrinsicMaxWidth } : undefined}
       {...getHostDragRegionAttributes(true)}
       onContextMenu={onContextMenu}
-      className={`h-7 px-1.5 flex items-center justify-between bg-neutral-900 border-b border-neutral-800 text-neutral-300 select-none shrink-0 ${className}`}
+      className={`${
+        isSide
+          ? 'w-6 h-full py-1 px-0.5 flex-col border-r'
+          : 'h-7 w-full max-w-full min-w-0 px-1 flex-row border-b'
+      } flex items-center justify-between bg-neutral-900 border-neutral-800 text-neutral-300 select-none shrink-0 overflow-hidden ${className}`}
     >
       {/* Left: Grip Handle (Supports Left-Click and Right-Click for Context Menu) */}
-      <div className="flex items-center gap-1.5 min-w-0 overflow-hidden">
+      <div className={`flex items-center gap-1.5 min-w-0 overflow-hidden ${isSide ? 'flex-col' : 'flex-row'}`}>
         <div
           className={`transition-colors flex items-center shrink-0 ${
             isArmed ? "text-sky-400 bg-sky-500/20 ring-1 ring-sky-400 rounded animate-pulse" : "hover:text-sky-400"
@@ -153,9 +172,14 @@ export const UnifiedDesktopHeader: React.FC<UnifiedDesktopHeaderProps> = ({
         >
           <PanelHandle
             panel={panel}
-            orientation="horizontal"
+            orientation={isSide ? 'vertical' : 'horizontal'}
             explicitGripType={panel.state?.gripType || 'dots-2x3'}
             onContextMenu={onContextMenu}
+            onDoubleClick={
+              panel.state?.doubleClickToCollapse === false
+                ? undefined
+                : (e) => (onToggleCollapse as any)?.(panel.id, { deep: e.shiftKey })
+            }
             onDockDragStart={(e) => {
               if (onDockDragStart) {
                 handleGripPointerDown(e, panel, onDockDragStart, onMoveDragStart, onArmDock, isArmed);
@@ -177,7 +201,7 @@ export const UnifiedDesktopHeader: React.FC<UnifiedDesktopHeaderProps> = ({
       </div>
 
       {/* Right: Dynamic Window Controls */}
-      <div className="flex items-center gap-0.5 shrink-0 pl-1">
+      <div className={`flex items-center gap-0.5 shrink-0 ${isSide ? 'flex-col pt-1' : 'flex-row pl-1'}`}>
         {showOrientationBtn && (
           <button
             type="button"

@@ -62,6 +62,7 @@ export interface WorkspaceContextValue {
       deltaPx: number,
       totalAxisPx: number
     ) => void;
+    onSetDockedPanelSize?: (panelId: string, widthPx?: number, heightPx?: number) => void;
     onCommitSeamZone?: (zone: SeamZone) => void;
     onCommitTabStack?: (targetPanelId: string) => void;
     onSetAppFrameSubheaderVisible?: (visible: boolean) => void;

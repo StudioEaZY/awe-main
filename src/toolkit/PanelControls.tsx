@@ -1,6 +1,6 @@
 import React from 'react';
 import { Panel } from './types';
-import { Maximize2, Minimize2, X, ExternalLink, Maximize, AppWindow, Anchor } from 'lucide-react';
+import { CoreIcon } from './IconRegistry';
 
 export type ControlHostPrimitive = 'titlebar' | 'subheader' | 'header' | 'grip' | 'custom' | string;
 
@@ -20,13 +20,12 @@ export interface PanelControlsProps {
   silent?: boolean;
   /**
    * Optional control button filter / allowlist.
-   * When provided, only buttons in this list are rendered.
-   * Can also be set declaratively via panel.state.controlFilter.
+   * Passing `null` or setting `panel.state.controls = null` opts out of control button chrome (0 DOM nodes).
    * When omitted, all eligible buttons are rendered.
    */
-  controlFilter?: ControlButtonId[];
+  controlFilter?: ControlButtonId[] | null;
   onClose?: (id: string) => void;
-  onToggleCollapse?: (id: string) => void;
+  onToggleCollapse?: (id: string, opts?: { deep?: boolean }) => void;
   toggleCollapse?: () => void;
   onToggleFullScreen?: (id: string) => void;
   onPopout?: (id: string, width?: number, height?: number) => void;
@@ -131,6 +130,11 @@ export const PanelControls: React.FC<PanelControlsProps> = ({
     return null;
   }
 
+  // Zero-Cost Opt-Out: explicit `null` removes all control chrome DOM while leaving headless commands intact
+  if (controlFilter === null || panel.state?.controls === null || panel.state?.controlFilter === null) {
+    return null;
+  }
+
   // Explicit boolean override
   if (shouldRender !== undefined && !shouldRender) return null;
   if (visible !== undefined && !visible) return null;
@@ -169,7 +173,7 @@ export const PanelControls: React.FC<PanelControlsProps> = ({
   const handleCollapse = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (onToggleCollapse) {
-      onToggleCollapse(panel.id);
+      onToggleCollapse(panel.id, { deep: e.shiftKey });
     } else if (toggleCollapse) {
       toggleCollapse();
     }
@@ -223,7 +227,7 @@ export const PanelControls: React.FC<PanelControlsProps> = ({
           className="window-control-btn p-1 rounded hover:bg-neutral-300 dark:hover:bg-neutral-700 text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200 transition-colors cursor-pointer"
           title="Toggle Fullscreen"
         >
-          <Maximize size={buttonSize} />
+          <CoreIcon tier="controls" name="fullscreen" size={buttonSize} />
         </button>
       )}
 
@@ -234,7 +238,7 @@ export const PanelControls: React.FC<PanelControlsProps> = ({
           className="window-control-btn p-1 rounded hover:bg-neutral-300 dark:hover:bg-neutral-700 text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200 transition-colors cursor-pointer"
           title="Pop out to window"
         >
-          <ExternalLink size={buttonSize} />
+          <CoreIcon tier="controls" name="popout" size={buttonSize} />
         </button>
       )}
 
@@ -245,7 +249,7 @@ export const PanelControls: React.FC<PanelControlsProps> = ({
           className="window-control-btn p-1 rounded hover:bg-neutral-300 dark:hover:bg-neutral-700 text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200 transition-colors cursor-pointer"
           title="Undock into floating window"
         >
-          <AppWindow size={buttonSize} />
+          <CoreIcon tier="controls" name="undock" size={buttonSize} />
         </button>
       )}
 
@@ -256,7 +260,7 @@ export const PanelControls: React.FC<PanelControlsProps> = ({
           className="window-control-btn p-1 rounded hover:bg-neutral-300 dark:hover:bg-neutral-700 text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200 transition-colors cursor-pointer"
           title="Snap back to layout"
         >
-          <Anchor size={buttonSize} />
+          <CoreIcon tier="controls" name="dock" size={buttonSize} />
         </button>
       )}
 
@@ -265,9 +269,9 @@ export const PanelControls: React.FC<PanelControlsProps> = ({
           type="button"
           onClick={handleCollapse}
           className="window-control-btn p-1 rounded hover:bg-neutral-300 dark:hover:bg-neutral-700 text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200 transition-colors cursor-pointer"
-          title={isCollapsed ? 'Expand' : 'Collapse'}
+          title={isCollapsed ? 'Expand (Shift+Click: Deep Rail)' : 'Collapse (Shift+Click: Deep Rail)'}
         >
-          {isCollapsed ? <Maximize2 size={buttonSize} /> : <Minimize2 size={buttonSize} />}
+          <CoreIcon tier="controls" name={isCollapsed ? 'maximize' : 'minimize'} size={buttonSize} />
         </button>
       )}
 
@@ -278,7 +282,7 @@ export const PanelControls: React.FC<PanelControlsProps> = ({
           className="window-control-btn p-1 rounded hover:bg-red-500 hover:text-white text-neutral-500 transition-colors cursor-pointer ml-0.5"
           title={`Close ${panel.title || 'Panel'}`}
         >
-          <X size={buttonSize} />
+          <CoreIcon tier="controls" name="close" size={buttonSize} />
         </button>
       )}
     </div>

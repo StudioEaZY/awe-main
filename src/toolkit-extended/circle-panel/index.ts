@@ -6,3 +6,4 @@ export * from './CircleCenterHub';
 export * from './CircleRadialBody';
 export * from './LinearToolbarBody';
 export * from './useLiveContainerSize';
+export * from './circleShapeAdapter';

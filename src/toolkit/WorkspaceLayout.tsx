@@ -8,8 +8,6 @@ import { SpatialTracker } from './SpatialTracker';
 import { WorkspaceContext, WorkspaceActionsContext } from './WorkspaceContext';
 import { globalPanelRegistry } from './PanelRegistry';
 import { globalCommandRegistry } from './CommandRegistry';
-import EaZYZoning from './zoning/EaZYZoning';
-import { ZoningComponentProps } from './zoning/types';
 import type {
   ContextualTabTarget,
   SeamDropPolicy,
@@ -25,7 +23,7 @@ import { VisualizerOverlayHost } from './VisualizerOverlayHost';
 
 export interface WorkspaceLayoutProps {
   zoningMode?: string;
-  zoningComponent?: React.ComponentType<ZoningComponentProps | any>;
+  zoningComponent?: React.ComponentType<any>;
   tabPosition?: 'top' | 'left' | 'right' | 'bottom';
   defaultTabPosition?: 'top' | 'left' | 'right' | 'bottom';
   panels: Panel[];
@@ -56,7 +54,7 @@ export interface WorkspaceLayoutProps {
   onUndockPanel: (id: string, clientX?: number, clientY?: number, width?: number, height?: number) => void;
   onPopout?: (id: string, width?: number, height?: number) => void;
   onToggleFullScreen?: (id: string) => void;
-  onToggleCollapse?: (id: string) => void;
+  onToggleCollapse?: (id: string, opts?: { deep?: boolean }) => void;
   onFocusPanel: (id: string) => void;
   onUpdateFloatingPos: (id: string, updates: { x: number; y: number; width?: number; height?: number }) => void;
   onClosePanel: (id: string) => void;
@@ -71,6 +69,7 @@ export interface WorkspaceLayoutProps {
     deltaPx: number,
     totalAxisPx: number
   ) => void;
+  onSetDockedPanelSize?: (panelId: string, widthPx?: number, heightPx?: number) => void;
   onCommitSeamZone?: (zone: SeamZone) => void;
   onCommitTabStack?: (targetPanelId: string) => void;
   onSetAppFrameSubheaderVisible?: (visible: boolean) => void;
@@ -136,6 +135,7 @@ export default function WorkspaceLayout({
     onUpdatePanel: props.onUpdatePanel,
     onPanelContextMenu: props.onPanelContextMenu,
     onResizeSeamTrack: props.onResizeSeamTrack,
+    onSetDockedPanelSize: props.onSetDockedPanelSize,
     onCommitSeamZone: props.onCommitSeamZone,
     onCommitTabStack: props.onCommitTabStack,
     onSetAppFrameSubheaderVisible: props.onSetAppFrameSubheaderVisible,
@@ -159,6 +159,7 @@ export default function WorkspaceLayout({
     props.onUpdatePanel,
     props.onPanelContextMenu,
     props.onResizeSeamTrack,
+    props.onSetDockedPanelSize,
     props.onCommitSeamZone,
     props.onCommitTabStack,
     props.onSetAppFrameSubheaderVisible,
@@ -231,6 +232,30 @@ export default function WorkspaceLayout({
 
   const floatingPanels = props.panels.filter((p) => p.zone === 'floating');
   const fullScreenPanel = props.panels.find(p => p.isFullScreen);
+  const appFrame = props.panels.find((p) => p.type === 'app-frame' || p.variant === 'app-frame');
+  const rootPanels = appFrame
+    ? [appFrame]
+    : props.panels.filter((p) => !p.parentId && p.zone !== 'floating');
+
+  const engineRoot =
+    !CustomZoningComponent && !children && props.layoutEngine?.renderRoot
+      ? (props.layoutEngine.renderRoot({
+          containerId: appFrame?.id ?? '__workspace-root__',
+          panel: (appFrame ?? { id: '__workspace-root__', title: 'Workspace', type: 'app-frame', variant: 'app-frame', zone: 'center' }) as any,
+          panels: props.panels,
+          childPanels: rootPanels,
+          hideOriginalContent: true,
+          hasSubheaderRow: false,
+          callbacks: {
+            onClose: props.onClosePanel,
+            onUndock: props.onUndockPanel,
+            onToggleFullScreen: props.onToggleFullScreen,
+            onToggleCollapse: props.onToggleCollapse,
+            onPopout: props.onPopout,
+            onDragStart: props.onPanelDragStart,
+          },
+        }) as React.ReactNode)
+      : null;
 
   return (
     <WorkspaceActionsContext.Provider value={actions}>
@@ -261,8 +286,24 @@ export default function WorkspaceLayout({
             <CustomZoningComponent {...props} />
           ) : children ? (
             children
+          ) : engineRoot ? (
+            engineRoot
           ) : (
-            <EaZYZoning {...props} />
+            <div className="flex-1 w-full h-full relative flex min-h-0 min-w-0">
+              {rootPanels.map((panel) => (
+                <div key={panel.id} className="awe-leaf flex-1 w-full h-full relative min-h-0 min-w-0">
+                  <PanelWrapper
+                    panel={panel}
+                    onClose={props.onClosePanel}
+                    onUndock={props.onUndockPanel}
+                    onToggleFullScreen={props.onToggleFullScreen}
+                    onToggleCollapse={props.onToggleCollapse}
+                    onPopout={props.onPopout}
+                    onDragStart={panel.type === 'app-frame' || panel.variant === 'app-frame' ? undefined : props.onPanelDragStart}
+                  />
+                </div>
+              ))}
+            </div>
           )}
 
           {/* FLOATING WINDOWS */}

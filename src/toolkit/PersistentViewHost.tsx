@@ -5,6 +5,7 @@ import { SettledSize, ViewSlotRecord } from './engine/types';
 import { TabItem, TabManager } from './TabManager';
 import { globalPanelRegistry } from './PanelRegistry';
 import { PanelContext, PanelContextValue, useWorkspace } from './WorkspaceContext';
+import { globalShapeRegistry } from './ShapeRegistry';
 
 interface LiveViewEntry {
   readonly viewId: string;
@@ -17,7 +18,7 @@ interface LiveViewEntry {
 export function isPersistentViewEligible(panel: Panel): boolean {
   if (panel.variant === 'app-frame' || panel.type === 'app-frame') return false;
   if (panel.state?.isSeamCluster) return false;
-  if (panel.state?.shape === 'circle' || panel.state?.isCircle) return false;
+  if (globalShapeRegistry.resolve(panel).disablePersistentLifetime) return false;
   if (panel.state?.disablePersistentLifetime) return false;
   return true;
 }

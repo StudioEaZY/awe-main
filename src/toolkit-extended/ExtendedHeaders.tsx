@@ -70,6 +70,14 @@ export function ExtendedRichHeader(props: HeaderProps) {
                   handleGripPointerDown(e, panel, handleDockStartWithPeel, onMoveDragStart, props.onArmDock, props.isArmed);
                 }
               }}
+              onDoubleClick={
+                panel.state?.doubleClickToCollapse === false
+                  ? undefined
+                  : (e) => {
+                      if (props.onToggleCollapse) props.onToggleCollapse(panel.id, { deep: e.shiftKey });
+                      else toggleCollapse?.();
+                    }
+              }
               orientation="vertical"
               title={getGripTooltip(props.isArmed)}
             />
@@ -88,7 +96,7 @@ export function ExtendedRichHeader(props: HeaderProps) {
           controlFilter={panel.state?.controlFilter}
           isFloating={isFloating}
           onClose={onClose}
-          onToggleCollapse={toggleCollapse}
+          onToggleCollapse={props.onToggleCollapse ?? (() => toggleCollapse?.())}
           onToggleFullScreen={onToggleFullScreen}
           onPopout={onPopout}
           onUndock={onUndock}
@@ -123,6 +131,11 @@ export function ExtendedUnifiedHeader(props: HeaderProps) {
     onDockDragStart,
     onDoubleClick,
     onClose,
+    toggleCollapse,
+    onToggleCollapse,
+    onToggleFullScreen,
+    onPopout,
+    onUndock,
     onSelectTab,
     onCloseTab,
     onReorderTabs,
@@ -152,8 +165,17 @@ export function ExtendedUnifiedHeader(props: HeaderProps) {
   const tabPosition = panel.state?.tabPosition || (headerLayout === "row" ? "left" : "top");
   const isVerticalTab = tabPosition === "left" || tabPosition === "right";
   const isVerticalHandle = panel.state?.handleLocation === "left" || panel.state?.handleLocation === "right";
-  const isSide = headerLayout === "row" || isVerticalTab || isVerticalHandle;
+  const isSide = headerLayout === "row" || isVerticalTab || isVerticalHandle || (panel.variant === "standard" && panel.state?.orientation === "row");
   const isTab = Boolean(panel.state?.isTab || (panel.state?.tabs && panel.state.tabs.length > 0));
+
+  // Clamp docked intrinsic Standard panels (e.g. Photoshop Tools 46/80px, Quick Actions 46px)
+  const sizing = panel.state?.sizing;
+  const discreteWidths = Array.isArray(sizing?.discreteWidths) ? sizing.discreteWidths : undefined;
+  const discreteIdx = typeof panel.state?.activeDiscreteIdx === "number" ? panel.state.activeDiscreteIdx : 0;
+  const intrinsicMaxWidth =
+    !isFloating && panel.variant === "standard" && !isSide && sizing?.dockedSizing !== "flex"
+      ? (discreteWidths?.[discreteIdx] ?? (typeof sizing?.minWidth === "number" ? sizing.minWidth : panel.state?.collapsedSize))
+      : undefined;
 
   const tabBorderClass = isVerticalTab
     ? tabPosition === "right" ? "border-l" : "border-r"
@@ -177,17 +199,23 @@ export function ExtendedUnifiedHeader(props: HeaderProps) {
   };
 
   const showCloseBtn = Boolean(onClose && panel.state?.closable !== false);
+  const effectiveWidth = intrinsicMaxWidth !== undefined ? Math.min(containerWidth, intrinsicMaxWidth) : containerWidth;
   const titleChars = (panel.title || "").length;
   const estimatedTitleWidth = Math.max(30, titleChars * 7.5 + 16);
   const occupiedWidth = 24 + (showCloseBtn ? 22 : 0) + 12;
-  const canShowTitle = !isTab && !isSide && (containerWidth - occupiedWidth) >= estimatedTitleWidth;
+  const canShowTitle =
+    !isTab &&
+    !isSide &&
+    (intrinsicMaxWidth === undefined || intrinsicMaxWidth > 96) &&
+    (effectiveWidth - occupiedWidth) >= estimatedTitleWidth;
 
   return (
     <div
       ref={containerRef}
+      style={intrinsicMaxWidth ? { maxWidth: intrinsicMaxWidth } : undefined}
       className={`flex ${
-        isSide ? "flex-row h-full" : "flex-col w-full"
-      } shrink-0 select-none ${
+        isSide ? "flex-row h-full" : "flex-col w-full max-w-full min-w-0"
+      } shrink-0 select-none overflow-hidden ${
         isFocused ? "ring-1 ring-sky-500/40" : ""
       }`}
     >
@@ -220,7 +248,7 @@ export function ExtendedUnifiedHeader(props: HeaderProps) {
         data-move-handle="true"
         className={`flex ${
           isSide
-            ? "flex-col w-7 h-full py-1 px-1 border-r justify-between items-center"
+            ? "flex-col w-6 h-full py-0.5 px-0.5 border-r justify-center gap-0.5 items-center overflow-hidden"
             : "flex-row w-full h-7 px-1.5 border-b justify-between items-center"
         } bg-neutral-100 dark:bg-[#181818] border-neutral-200 dark:border-neutral-800 select-none touch-none`}
         onPointerDown={(e) => {
@@ -263,10 +291,18 @@ export function ExtendedUnifiedHeader(props: HeaderProps) {
                 handleGripPointerDown(e, panel, dockWithPeel, onMoveDragStart, onArmDock, isArmed);
               }
             }}
+            onDoubleClick={
+              panel.state?.doubleClickToCollapse === false
+                ? undefined
+                : (e) => {
+                    if (onToggleCollapse) onToggleCollapse(panel.id, { deep: e.shiftKey });
+                    else toggleCollapse?.();
+                  }
+            }
             onContextMenu={handleGripContextMenu}
             orientation={isSide ? "vertical" : "horizontal"}
             isEazy={minimalControls}
-            className={`${isSide ? "!w-5 !py-0.5" : "!px-0.5 !py-0.5"} ${isArmed ? "!text-sky-400" : ""}`}
+            className={`${isSide ? "!w-4 !py-0 !px-0" : "!px-0.5 !py-0.5"} ${isArmed ? "!text-sky-400" : ""}`}
             title={getGripTooltip(isArmed)}
           />
         </div>
@@ -291,7 +327,12 @@ export function ExtendedUnifiedHeader(props: HeaderProps) {
           controlFilter={panel.state?.controlFilter || (minimalControls ? ['close'] : undefined)}
           isFloating={isFloating}
           onClose={onClose}
-          buttonSize={10}
+          onToggleCollapse={onToggleCollapse ?? (() => toggleCollapse?.())}
+          onToggleFullScreen={onToggleFullScreen}
+          onPopout={onPopout}
+          onUndock={onUndock}
+          buttonSize={isSide ? 9 : 10}
+          className={isSide ? "[&_.window-control-btn]:!p-0.5 [&_.window-control-btn]:!ml-0" : ""}
         />
       </div>
     </div>

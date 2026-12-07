@@ -36,7 +36,7 @@ export const SYSTEM_LAYOUTS: Layout[] = [
       { id: 'viewport', parentId: 'app-root', title: 'Interactive Canvas', type: 'viewport', zone: 'center', variant: 'core' },
       { id: 'explorer', parentId: 'app-root', title: 'File Explorer', type: 'explorer', zone: 'left', variant: 'core' },
       { id: 'properties', parentId: 'app-root', title: 'Property Inspector', type: 'properties', zone: 'right', variant: 'core' },
-      { id: 'status', parentId: 'app-root', title: 'Engine Status', type: 'engine-status', zone: 'bottom', variant: 'standard', headerVariant: 'unified', state: { orientation: 'row', lockOrientation: true } },
+      { id: 'status', parentId: 'app-root', title: 'Engine Status', type: 'engine-status', zone: 'bottom', variant: 'standard', headerVariant: 'unified', state: { orientation: 'row', lockOrientation: true, sizing: { dockedSizing: 'intrinsic', minHeight: 32, minWidth: 48, discreteHeights: [32] } } },
       {
         id: 'scene-window',
         title: 'Scene Inspector',
@@ -53,9 +53,15 @@ export const SYSTEM_LAYOUTS: Layout[] = [
         zone: 'floating',
         variant: 'standard',
         headerVariant: 'unified',
-        collapseMode: 'icon-only',
-        collapsedSize: 46,
         floatingPos: { x: 280, y: 150, width: 46, height: 500, zIndex: 600 },
+        state: {
+          sizing: {
+            dockedSizing: 'intrinsic',
+            minWidth: 46,
+            discreteWidths: [46, 80],
+            defaultFloatingSize: { width: 46, height: 500 },
+          },
+        },
       },
       {
         id: 'quick-actions',
@@ -64,9 +70,14 @@ export const SYSTEM_LAYOUTS: Layout[] = [
         zone: 'floating',
         variant: 'standard',
         headerVariant: 'unified',
-        collapseMode: 'icon-only',
-        collapsedSize: 46,
-        floatingPos: { x: 380, y: 150, width: 46, height: 260, zIndex: 605 },
+        floatingPos: { x: 380, y: 150, width: 46, height: 220, zIndex: 605 },
+        state: {
+          sizing: {
+            dockedSizing: 'intrinsic',
+            minWidth: 46,
+            defaultFloatingSize: { width: 46, height: 220 },
+          },
+        },
       },
       {
         id: 'radial-dial',

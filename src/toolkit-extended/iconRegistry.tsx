@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AppWindow,
   Anchor,
@@ -55,140 +55,162 @@ import {
   Menu,
   MoreHorizontal,
 } from 'lucide-react';
+import {
+  globalIconRegistry,
+  IconPack,
+  IconRenderProps,
+  IconRenderer,
+  IconTier,
+} from '../toolkit/IconRegistry';
 
-export type IconComponent = React.ComponentType<{
-  size?: number;
-  className?: string;
-  style?: React.CSSProperties;
-}>;
-
-// Internal override store for custom application & domain icons
-const iconOverrides = new Map<string, IconComponent>();
-
-/**
- * 1-3 Line Codebase-Wide Override:
- * Call `setIconOverride('undock', MyCustomIconComponent)` anywhere in your app
- * to override or register an icon across the entire workspace engine.
- */
-export function setIconOverride(name: string, component: IconComponent): void {
-  iconOverrides.set(name.toLowerCase(), component);
-}
+export type IconComponent = IconRenderer;
 
 /**
- * Clear custom overrides
+ * Tiered Lucide Icon Pack (Zero-Cost Opt-Out Default for Toolkit Extended).
+ * Updating or overriding an icon in `globalIconRegistry` updates every consumer reactively.
  */
-export function clearIconOverrides(): void {
-  iconOverrides.clear();
-}
-
-/**
- * Built-in default windowing & workspace engine icons.
- * Strictly domain-neutral: contains layout, navigation, windowing, and generic operator icons.
- */
-const defaultIcons: Record<string, IconComponent> = {
-  undock: AppWindow,
-  dock: Anchor,
-  fullscreen: Maximize,
-  popout: ExternalLink,
-  minimize: Minimize2,
-  maximize: Maximize2,
-  fold: Minimize2,
-  unfold: Maximize2,
-  close: X,
-  x: X,
-  times: X,
-  cancel: X,
-  layoutTop: LayoutPanelTop,
-  layoutLeft: LayoutPanelLeft,
-  plus: Plus,
-  minus: Minus,
-  group: Layers,
-  folder: Folder,
-  folderOpen: FolderOpen,
-  save: Save,
-  copy: Copy,
-  paste: Clipboard,
-  clear: Trash2,
-  rename: Type,
-  tabs: FolderKanban,
-  lock: Lock,
-  unlock: Unlock,
-  sliders: Sliders,
-  grid: Grid,
-  search: Search,
-  chevron: ChevronRight,
-  help: HelpCircle,
-  terminal: Terminal,
-  eye: Eye,
-  check: Check,
-  sparkles: Sparkles,
-  grip: GripHorizontal,
-  orientation: RefreshCw,
-  reset: RotateCcw,
-  tool: Wrench,
-  tag: Tag,
-  object: Box,
-  script: FileCode,
-  play: Play,
-  filter: Filter,
-  slidersHorizontal: SlidersHorizontal,
-  pointer: MousePointer,
-  move: MousePointer,
-  cursor: MousePointer2,
-  select: MousePointer2,
-  separator: Minus,
-  crosshair: Crosshair,
-  image: Image,
-  package: Package,
-  undo: Undo,
-  redo: Redo,
-  zoom: ZoomIn,
-  'zoom-in': ZoomIn,
-  layers: Layers,
-  compass: Compass,
-  activity: Activity,
-  settings: Settings,
-  menu: Menu,
-  more: MoreHorizontal,
+export const DEFAULT_ICON_PACK: IconPack = {
+  controls: {
+    undock: AppWindow,
+    dock: Anchor,
+    fullscreen: Maximize,
+    popout: ExternalLink,
+    minimize: Minimize2,
+    collapse: Minimize2,
+    maximize: Maximize2,
+    expand: Maximize2,
+    fold: Minimize2,
+    unfold: Maximize2,
+    close: X,
+    x: X,
+    times: X,
+    cancel: X,
+  },
+  chrome: {
+    grip: GripHorizontal,
+    chevron: ChevronRight,
+    separator: Minus,
+    menu: Menu,
+    more: MoreHorizontal,
+    tabs: FolderKanban,
+    plus: Plus,
+    minus: Minus,
+    check: Check,
+    lock: Lock,
+    unlock: Unlock,
+  },
+  workspace: {
+    layoutTop: LayoutPanelTop,
+    layoutLeft: LayoutPanelLeft,
+    group: Layers,
+    layers: Layers,
+    orientation: RefreshCw,
+    reset: RotateCcw,
+    undo: Undo,
+    redo: Redo,
+    compass: Compass,
+    sliders: Sliders,
+    slidersHorizontal: SlidersHorizontal,
+    grid: Grid,
+    search: Search,
+    copy: Copy,
+    paste: Clipboard,
+    clear: Trash2,
+    rename: Type,
+    save: Save,
+    folder: Folder,
+    folderOpen: FolderOpen,
+    settings: Settings,
+    eye: Eye,
+  },
+  app: {
+    tool: Wrench,
+    tag: Tag,
+    object: Box,
+    script: FileCode,
+    play: Play,
+    filter: Filter,
+    pointer: MousePointer,
+    move: MousePointer,
+    cursor: MousePointer2,
+    select: MousePointer2,
+    crosshair: Crosshair,
+    image: Image,
+    package: Package,
+    zoom: ZoomIn,
+    'zoom-in': ZoomIn,
+    sparkles: Sparkles,
+    help: HelpCircle,
+  },
+  dev: {
+    terminal: Terminal,
+    activity: Activity,
+  },
 };
 
-export interface IconProps {
+let packRegistered = false;
+
+export function registerDefaultIconPack(force = false): void {
+  if (packRegistered && !force) return;
+  globalIconRegistry.registerPack(DEFAULT_ICON_PACK);
+  packRegistered = true;
+}
+
+// Populate Core's globalIconRegistry when Extended iconRegistry is imported
+registerDefaultIconPack();
+
+/**
+ * Override any icon globally across Core, Extended, and Application chrome.
+ */
+export function setIconOverride(
+  nameOrTier: string,
+  componentOrId: IconComponent | string,
+  maybeComponent?: IconComponent
+): void {
+  if (typeof componentOrId === 'string' && maybeComponent) {
+    globalIconRegistry.override(nameOrTier as IconTier, componentOrId, maybeComponent);
+    return;
+  }
+  if (typeof componentOrId === 'function') {
+    globalIconRegistry.override(nameOrTier, componentOrId);
+  }
+}
+
+export function clearIconOverrides(): void {
+  globalIconRegistry.clearOverrides();
+}
+
+export interface IconProps extends IconRenderProps {
   name: string;
-  size?: number;
-  className?: string;
-  style?: React.CSSProperties;
+  tier?: IconTier;
 }
 
 /**
- * Single Source of Truth Icon Component.
- * Supports custom overrides, standard defaults, and graceful fallbacks.
+ * Single Source of Truth Reactive Icon Component.
+ * Subscribes to `globalIconRegistry` so centralized updates reflect everywhere immediately.
  */
 export const Icon: React.FC<IconProps> = ({
   name,
+  tier,
   size = 13,
   className = '',
   style,
 }) => {
-  const normalizedKey = name.toLowerCase();
+  const [, setTick] = useState(() => globalIconRegistry.getVersion());
 
-  // 1. Check custom overrides first
-  if (iconOverrides.has(normalizedKey)) {
-    const CustomComponent = iconOverrides.get(normalizedKey)!;
-    return <CustomComponent size={size} className={className} style={style} />;
-  }
+  useEffect(() => {
+    registerDefaultIconPack();
+    return globalIconRegistry.subscribe(() => {
+      setTick(globalIconRegistry.getVersion());
+    });
+  }, []);
 
-  // 2. Check default built-in icons
-  const DefaultComponent = defaultIcons[normalizedKey] || defaultIcons[name];
-  if (DefaultComponent) {
-    return <DefaultComponent size={size} className={className} style={style} />;
-  }
+  const Comp =
+    (tier ? globalIconRegistry.resolve(tier, name) : null) ??
+    globalIconRegistry.resolveAny(name) ??
+    Sparkles;
 
-  // 3. Fallback: if close/cancel/x requested, return X; otherwise fallback icon
-  if (normalizedKey === 'x' || normalizedKey === 'close' || normalizedKey === 'times' || normalizedKey === 'cancel') {
-    return <X size={size} className={className} style={style} />;
-  }
-
-  return <Sparkles size={size} className={className} style={style} />;
+  return <Comp size={size} className={className} style={style} />;
 };
 
 export default Icon;

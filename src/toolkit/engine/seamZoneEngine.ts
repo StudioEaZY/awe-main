@@ -348,16 +348,23 @@ export function computeSeamZonesForRoot(
       }
     };
 
-    // Emit ALL horizontal grid lines (0..numRows)
-    for (let r = 0; r <= numRows; r++) {
-      if (r < numRows) emitLineSide('horizontal', r, 'top');
-      if (r > 0) emitLineSide('horizontal', r, 'bottom');
-    }
+    const suppressInwardCoreInCore =
+      panel.variant === 'core' &&
+      options.draggedPanel?.variant === 'core' &&
+      !effectivePolicy.allowCoreInCore;
 
-    // Emit ALL vertical grid lines (0..numCols)
-    for (let c = 0; c <= numCols; c++) {
-      if (c < numCols) emitLineSide('vertical', c, 'left');
-      if (c > 0) emitLineSide('vertical', c, 'right');
+    if (!suppressInwardCoreInCore) {
+      // Emit ALL horizontal grid lines (0..numRows)
+      for (let r = 0; r <= numRows; r++) {
+        if (r < numRows) emitLineSide('horizontal', r, 'top');
+        if (r > 0) emitLineSide('horizontal', r, 'bottom');
+      }
+
+      // Emit ALL vertical grid lines (0..numCols)
+      for (let c = 0; c <= numCols; c++) {
+        if (c < numCols) emitLineSide('vertical', c, 'left');
+        if (c > 0) emitLineSide('vertical', c, 'right');
+      }
     }
 
     // Recurse into child panel cells

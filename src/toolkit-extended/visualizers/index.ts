@@ -1,4 +1,8 @@
 import { globalVisualizerRegistry } from '../../toolkit/engine/visualizerRegistry';
+import {
+  SEAM_EDGE_LINE_VISUALIZER_ID,
+  registerCoreEdgeLineVisualizer,
+} from '../../toolkit/visualizers/SeamEdgeLineVisualizer';
 import { SeamBandsVisualizer } from './SeamBandsVisualizer';
 import {
   CompassDockVisualizer,
@@ -26,7 +30,7 @@ export {
 
 export const DEFAULT_VISUALIZER_IDS = {
   SEAM_BANDS: 'awe.viz.seam-bands',
-  EDGE_LINE_EXP: 'awe.viz.edge-line-exp',
+  EDGE_LINE: SEAM_EDGE_LINE_VISUALIZER_ID,
   COMPASS_DOCK: 'awe.viz.compass-dock',
   FLEX_SPLIT: 'awe.viz.flex-split',
 } as const;
@@ -35,6 +39,7 @@ export const DEFAULT_VISUALIZER_IDS = {
  * Registers the built-in production visualizers idempotently.
  */
 export function registerDefaultVisualizers(): void {
+  registerCoreEdgeLineVisualizer(false);
   if (!globalVisualizerRegistry.get(DEFAULT_VISUALIZER_IDS.SEAM_BANDS)) {
     globalVisualizerRegistry.register(
       {

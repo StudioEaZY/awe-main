@@ -12,6 +12,7 @@
 
 import {
   CorePanelDescriptor,
+  PanelSizingSpec,
   PanelVariant,
   Rect,
   SeamCell,
@@ -22,6 +23,7 @@ import {
 
 export const DEFAULT_SUBHEADER_PX = 32;
 export const DEFAULT_MIN_TRACK_PX = 80;
+export const DEFAULT_DEEP_COLLAPSE_RAIL_PX = 16;
 
 let seamSeq = 1;
 function nextSeamId(prefix: string): string {
@@ -33,6 +35,14 @@ interface MutableTrack {
   weight: number;
   fixedPx: number | null;
   minPx?: number;
+  lockedIntrinsic?: boolean;
+  discreteSizes?: readonly number[];
+  activeDiscreteIdx?: number;
+  ownerPanelId?: string;
+  collapsed?: boolean;
+  collapsedByPanelId?: string;
+  restoredWeight?: number;
+  restoredFixedPx?: number | null;
 }
 
 interface MutableCell {
@@ -90,7 +100,9 @@ export function createDefaultSeamGrid(
   const defaultHasSubheader = variant === 'core' || variant === 'app-frame';
   const hasSubheaderRow = options.hasSubheaderRow ?? defaultHasSubheader;
   const subheaderPx = options.subheaderPx ?? DEFAULT_SUBHEADER_PX;
-  const minTrackPx = options.minTrackPx ?? DEFAULT_MIN_TRACK_PX;
+  const minTrackPx =
+    options.minTrackPx ??
+    (variant === 'standard' || variant === 'window' ? 0 : DEFAULT_MIN_TRACK_PX);
 
   if (hasSubheaderRow) {
     return {
@@ -195,11 +207,24 @@ function compactSeamGridMut(grid: MutableGrid, subheaderPx = DEFAULT_SUBHEADER_P
     }
   }
 
-  // 3. Merge adjacent columns with no vertical border between them
+  // 3. Merge adjacent flexible columns with no vertical border between them
+  //    (Never merge across fixed/intrinsic/collapsed tracks)
   let merged = true;
   while (merged) {
     merged = false;
     for (let c = 0; c < grid.colTracks.length - 1; c++) {
+      const t1 = grid.colTracks[c];
+      const t2 = grid.colTracks[c + 1];
+      if (
+        t1.fixedPx !== null ||
+        t2.fixedPx !== null ||
+        t1.lockedIntrinsic ||
+        t2.lockedIntrinsic ||
+        t1.collapsed ||
+        t2.collapsed
+      ) {
+        continue;
+      }
       const seam = c + 1;
       const hasBorder = grid.cells.some((cell) => cell.c0 === seam || cell.c1 === seam);
       if (!hasBorder) {
@@ -215,35 +240,43 @@ function compactSeamGridMut(grid: MutableGrid, subheaderPx = DEFAULT_SUBHEADER_P
     }
   }
 
-  // 4. Preserve fixedPx on subheader row strictly when a subheader cell spans that 1 row
-  //    (Must run BEFORE merging adjacent borderless rows so a freed subheader track merges cleanly!)
+  // 4. Preserve fixedPx on subheader rows, intrinsic standard rows, and collapsed rails
   for (let r = 0; r < grid.rowTracks.length; r++) {
+    const t = grid.rowTracks[r];
     const hasSubInRow = grid.cells.some(
       (cell) => cell.kind === 'subheader' && cell.r0 === r && cell.r1 === r + 1
     );
     if (hasSubInRow) {
-      grid.rowTracks[r].fixedPx = subheaderPx;
-      grid.rowTracks[r].weight = 0;
-    } else if (grid.rowTracks[r].fixedPx !== null) {
-      grid.rowTracks[r].fixedPx = null;
-      grid.rowTracks[r].weight = 0.35;
-      grid.rowTracks[r].minPx = grid.rowTracks[r].minPx ?? DEFAULT_MIN_TRACK_PX;
+      t.fixedPx = subheaderPx;
+      t.weight = 0;
+    } else if (t.fixedPx !== null && !t.lockedIntrinsic && !t.collapsed) {
+      t.fixedPx = null;
+      t.weight = 0.35;
+      t.minPx = t.minPx ?? DEFAULT_MIN_TRACK_PX;
     }
   }
 
-  // 5. Merge adjacent rows of same track type (flex/flex or fixed/fixed) with no horizontal border
+  // 5. Merge adjacent unpinned flex rows with no horizontal border between them
   merged = true;
   while (merged) {
     merged = false;
     for (let r = 0; r < grid.rowTracks.length - 1; r++) {
       const t1 = grid.rowTracks[r];
       const t2 = grid.rowTracks[r + 1];
-      if (Boolean(t1.fixedPx) !== Boolean(t2.fixedPx)) continue;
+      if (
+        t1.fixedPx !== null ||
+        t2.fixedPx !== null ||
+        t1.lockedIntrinsic ||
+        t2.lockedIntrinsic ||
+        t1.collapsed ||
+        t2.collapsed
+      ) {
+        continue;
+      }
       const seam = r + 1;
       const hasBorder = grid.cells.some((cell) => cell.r0 === seam || cell.r1 === seam);
       if (!hasBorder) {
-        if (t1.fixedPx !== null && t2.fixedPx !== null) t1.fixedPx += t2.fixedPx;
-        else t1.weight += t2.weight;
+        t1.weight += t2.weight;
         grid.rowTracks.splice(r + 1, 1);
         for (const cell of grid.cells) {
           if (cell.r0 > r) cell.r0--;
@@ -391,9 +424,46 @@ function tryTrackBandCollapse(grid: MutableGrid, hole: MutableCell): boolean {
   return false;
 }
 
+function clearPanelTrackFlagsMut(grid: MutableGrid, panelId?: string): void {
+  if (!panelId) return;
+  for (const trackList of [grid.colTracks, grid.rowTracks]) {
+    for (let i = 0; i < trackList.length; i++) {
+      const t = trackList[i];
+      if (t.collapsed && t.collapsedByPanelId === panelId) {
+        t.collapsed = false;
+        t.collapsedByPanelId = undefined;
+        t.fixedPx = t.restoredFixedPx ?? null;
+        t.weight = t.restoredWeight ?? (t.fixedPx === null ? 1 : 0);
+        t.restoredFixedPx = undefined;
+        t.restoredWeight = undefined;
+      }
+    }
+  }
+}
+
+function canExpandCellsHorizontally(grid: MutableGrid, cells: readonly MutableCell[], allowLocked: boolean): boolean {
+  if (allowLocked) return true;
+  return cells.every((n) => {
+    const t0 = grid.colTracks[n.c0];
+    const t1 = grid.colTracks[n.c1 - 1];
+    return !t0?.lockedIntrinsic && !t1?.lockedIntrinsic && t0?.fixedPx === null && t1?.fixedPx === null;
+  });
+}
+
+function canExpandCellsVertically(grid: MutableGrid, cells: readonly MutableCell[], allowLocked: boolean): boolean {
+  if (allowLocked) return true;
+  return cells.every((n) => {
+    const t0 = grid.rowTracks[n.r0];
+    const t1 = grid.rowTracks[n.r1 - 1];
+    return !t0?.lockedIntrinsic && !t1?.lockedIntrinsic && t0?.fixedPx === null && t1?.fixedPx === null;
+  });
+}
+
 function removeCellIndexMut(grid: MutableGrid, cellIdx: number, subheaderPx = DEFAULT_SUBHEADER_PX): void {
   const target = grid.cells.splice(cellIdx, 1)[0];
   if (!target) return;
+
+  clearPanelTrackFlagsMut(grid, target.panelId);
 
   // Empty-container invariant: removing the last docked panel must restore a valid
   // flexible self-body below any fixed Row-0 subheader (never collapse away the body row).
@@ -420,55 +490,97 @@ function removeCellIndexMut(grid: MutableGrid, cellIdx: number, subheaderPx = DE
   const { c0, c1, r0, r1 } = target;
   let filled = false;
 
-  // 1. Expand Left neighbors rightward
-  const leftNeighbors = grid.cells.filter((n) => n.c1 === c0 && n.r0 >= r0 && n.r1 <= r1);
-  if (coversIntervalExactly(leftNeighbors.map((n) => [n.r0, n.r1]), r0, r1)) {
-    leftNeighbors.forEach((n) => { n.c1 = c1; });
-    filled = true;
-  }
-
-  // 2. Expand Right neighbors leftward
-  if (!filled) {
-    const rightNeighbors = grid.cells.filter((n) => n.c0 === c1 && n.r0 >= r0 && n.r1 <= r1);
-    if (coversIntervalExactly(rightNeighbors.map((n) => [n.r0, n.r1]), r0, r1)) {
-      rightNeighbors.forEach((n) => { n.c0 = c0; });
-      filled = true;
+  const tryExpandNeighbors = (allowLocked: boolean): boolean => {
+    const leftNeighbors = grid.cells.filter((n) => n.c1 === c0 && n.r0 >= r0 && n.r1 <= r1);
+    if (
+      coversIntervalExactly(leftNeighbors.map((n) => [n.r0, n.r1]), r0, r1) &&
+      canExpandCellsHorizontally(grid, leftNeighbors, allowLocked)
+    ) {
+      leftNeighbors.forEach((n) => {
+        n.c1 = c1;
+        if (allowLocked && grid.colTracks[n.c0]?.lockedIntrinsic) {
+          grid.colTracks[n.c0].lockedIntrinsic = false;
+          grid.colTracks[n.c0].fixedPx = null;
+          grid.colTracks[n.c0].weight = 1;
+        }
+      });
+      return true;
     }
-  }
 
-  // 3. Expand Bottom neighbors upward (never stretch Subheader vertically)
-  if (!filled) {
+    const rightNeighbors = grid.cells.filter((n) => n.c0 === c1 && n.r0 >= r0 && n.r1 <= r1);
+    if (
+      coversIntervalExactly(rightNeighbors.map((n) => [n.r0, n.r1]), r0, r1) &&
+      canExpandCellsHorizontally(grid, rightNeighbors, allowLocked)
+    ) {
+      rightNeighbors.forEach((n) => {
+        n.c0 = c0;
+        if (allowLocked && grid.colTracks[n.c1 - 1]?.lockedIntrinsic) {
+          grid.colTracks[n.c1 - 1].lockedIntrinsic = false;
+          grid.colTracks[n.c1 - 1].fixedPx = null;
+          grid.colTracks[n.c1 - 1].weight = 1;
+        }
+      });
+      return true;
+    }
+
     const bottomNeighbors = grid.cells.filter(
       (n) => n.r0 === r1 && n.c0 >= c0 && n.c1 <= c1 && n.kind !== 'subheader'
     );
-    if (coversIntervalExactly(bottomNeighbors.map((n) => [n.c0, n.c1]), c0, c1)) {
-      bottomNeighbors.forEach((n) => { n.r0 = r0; });
-      filled = true;
+    if (
+      coversIntervalExactly(bottomNeighbors.map((n) => [n.c0, n.c1]), c0, c1) &&
+      canExpandCellsVertically(grid, bottomNeighbors, allowLocked)
+    ) {
+      bottomNeighbors.forEach((n) => {
+        n.r0 = r0;
+        if (allowLocked && grid.rowTracks[n.r1 - 1]?.lockedIntrinsic) {
+          grid.rowTracks[n.r1 - 1].lockedIntrinsic = false;
+          grid.rowTracks[n.r1 - 1].fixedPx = null;
+          grid.rowTracks[n.r1 - 1].weight = 1;
+        }
+      });
+      return true;
     }
-  }
 
-  // 4. Expand Top neighbors downward (never stretch Subheader vertically)
-  if (!filled) {
     const topNeighbors = grid.cells.filter(
       (n) => n.r1 === r0 && n.c0 >= c0 && n.c1 <= c1 && n.kind !== 'subheader'
     );
-    if (coversIntervalExactly(topNeighbors.map((n) => [n.c0, n.c1]), c0, c1)) {
-      topNeighbors.forEach((n) => { n.r1 = r1; });
-      filled = true;
+    if (
+      coversIntervalExactly(topNeighbors.map((n) => [n.c0, n.c1]), c0, c1) &&
+      canExpandCellsVertically(grid, topNeighbors, allowLocked)
+    ) {
+      topNeighbors.forEach((n) => {
+        n.r1 = r1;
+        if (allowLocked && grid.rowTracks[n.r0]?.lockedIntrinsic) {
+          grid.rowTracks[n.r0].lockedIntrinsic = false;
+          grid.rowTracks[n.r0].fixedPx = null;
+          grid.rowTracks[n.r0].weight = 1;
+        }
+      });
+      return true;
     }
-  }
 
-  // 5. Collapse freed row/column track band
+    return false;
+  };
+
+  // Prefer expanding flexible neighbors before touching lockedIntrinsic standard tracks
+  filled = tryExpandNeighbors(false);
+
+  // Collapse freed row/column track band (keeps lockedIntrinsic panels at exact width)
   if (!filled) {
     filled = tryTrackBandCollapse(grid, target);
   }
 
-  // 6. Pinwheel pivot collapse if enclosed by overhanging cells on all 4 sides
+  // Pinwheel pivot collapse if enclosed by overhanging cells on all 4 sides
   if (!filled) {
     filled = tryPinwheelCollapse(grid, target);
   }
 
-  // 7. Safety net: replace hole with self-body so rectangular tiling NEVER breaks
+  // Fallback: expand remaining locked neighbor only if track-band/pinwheel could not close
+  if (!filled) {
+    filled = tryExpandNeighbors(true);
+  }
+
+  // Safety net: replace hole with self-body so rectangular tiling NEVER breaks
   if (!filled) {
     grid.cells.push({
       id: nextSeamId('cell'),
@@ -481,6 +593,26 @@ function removeCellIndexMut(grid: MutableGrid, cellIdx: number, subheaderPx = DE
   }
 
   compactSeamGridMut(grid, subheaderPx);
+}
+
+/**
+ * Strips any stale `self-body` placeholder cells once a container (`window`, `app-frame`, `seam-cluster`)
+ * has at least one docked child panel so empty dead columns never squish real Core/Standard children.
+ */
+export function stripSelfBodyIfPopulated(
+  grid: SeamGrid,
+  subheaderPx = DEFAULT_SUBHEADER_PX
+): SeamGrid {
+  if (!grid.cells.some((c) => c.kind === 'panel')) return grid;
+  if (!grid.cells.some((c) => c.kind === 'self-body')) return grid;
+
+  const next = cloneSeamGrid(grid);
+  while (true) {
+    const idx = next.cells.findIndex((c) => c.kind === 'self-body');
+    if (idx === -1) break;
+    removeCellIndexMut(next, idx, subheaderPx);
+  }
+  return next;
 }
 
 /**
@@ -500,6 +632,268 @@ export function removePanelFromSeamGrid(
 }
 
 /**
+ * Resolves docked track sizing laws from panel role + optional `PanelSizingSpec`:
+ * - `standard`: zero forced 80px min; locks to exact intrinsic/discrete fixedPx unless `dockedSizing === 'flex'`.
+ * - `core`: flexible (`fr`) with customizable/opt-out `minPx` (`minWidth === null` -> `0`).
+ * - `window`: flexible hybrid container whose min size follows `computeWindowMinSize(...)`.
+ */
+export function resolvePanelTrackSpec(
+  panel: CorePanelDescriptor | undefined,
+  axis: 'col' | 'row',
+  defaultCoreMinPx = DEFAULT_MIN_TRACK_PX
+): {
+  readonly fixedPx: number | null;
+  readonly minPx: number;
+  readonly lockedIntrinsic: boolean;
+  readonly discreteSizes?: readonly number[];
+  readonly activeDiscreteIdx?: number;
+} {
+  if (!panel) {
+    return { fixedPx: null, minPx: defaultCoreMinPx, lockedIntrinsic: false };
+  }
+  const sizing = panel.state?.sizing as PanelSizingSpec | undefined;
+  const variant = panel.variant ?? (panel.type === 'app-frame' ? 'app-frame' : 'standard');
+
+  if (variant === 'core' || variant === 'app-frame') {
+    const rawMin = axis === 'col' ? sizing?.minWidth : sizing?.minHeight;
+    const minPx = rawMin === null ? 0 : typeof rawMin === 'number' ? rawMin : defaultCoreMinPx;
+    return { fixedPx: null, minPx, lockedIntrinsic: false };
+  }
+
+  if (variant === 'window') {
+    const rawMin = axis === 'col' ? sizing?.minWidth : sizing?.minHeight;
+    const minPx = rawMin === null ? 0 : typeof rawMin === 'number' ? rawMin : 0;
+    return { fixedPx: null, minPx, lockedIntrinsic: false };
+  }
+
+  // Standard panel docked sizing law (orientation-aware: row locks height, col locks width)
+  if (sizing?.dockedSizing === 'flex') {
+    const rawMin = axis === 'col' ? sizing?.minWidth : sizing?.minHeight;
+    return { fixedPx: null, minPx: typeof rawMin === 'number' ? rawMin : 0, lockedIntrinsic: false };
+  }
+
+  const isRowOrientation = panel.state?.orientation === 'row' || panel.state?.orientation === 'horizontal';
+  const discrete = axis === 'col' ? sizing?.discreteWidths : sizing?.discreteHeights;
+  const explicitMin = axis === 'col' ? sizing?.minWidth : sizing?.minHeight;
+  const crossMin = isRowOrientation
+    ? (typeof sizing?.minWidth === 'number' ? sizing.minWidth : 48)
+    : (typeof sizing?.minHeight === 'number' ? sizing.minHeight : 48);
+
+  // Along the non-intrinsic cross-axis (width for horizontal bars, height for vertical tool rails),
+  // remain flexible with a compact crossMin so siblings share remaining space smoothly.
+  if (isRowOrientation && axis === 'col') {
+    return { fixedPx: null, minPx: crossMin, lockedIntrinsic: false };
+  }
+  if (!isRowOrientation && axis === 'row') {
+    if (discrete && discrete.length > 0) {
+      const idx =
+        typeof panel.state?.activeDiscreteIdx === 'number'
+          ? Math.max(0, Math.min(discrete.length - 1, panel.state.activeDiscreteIdx))
+          : 0;
+      const px = discrete[idx];
+      return {
+        fixedPx: px,
+        minPx: px,
+        lockedIntrinsic: true,
+        discreteSizes: discrete,
+        activeDiscreteIdx: idx,
+      };
+    }
+    return { fixedPx: null, minPx: crossMin, lockedIntrinsic: false };
+  }
+
+  if (discrete && discrete.length > 0) {
+    const activeIdx =
+      typeof panel.state?.activeDiscreteIdx === 'number'
+        ? Math.max(0, Math.min(discrete.length - 1, panel.state.activeDiscreteIdx))
+        : 0;
+    const px = discrete[activeIdx];
+    return {
+      fixedPx: px,
+      minPx: px,
+      lockedIntrinsic: true,
+      discreteSizes: discrete,
+      activeDiscreteIdx: activeIdx,
+    };
+  }
+
+  if (typeof explicitMin === 'number' && explicitMin > 0) {
+    return {
+      fixedPx: explicitMin,
+      minPx: explicitMin,
+      lockedIntrinsic: true,
+    };
+  }
+
+  return { fixedPx: null, minPx: 0, lockedIntrinsic: false };
+}
+
+/**
+ * Enforces role-accurate intrinsic track locking across a grid:
+ * - Unlocks any `lockedIntrinsic` column/row shared with a `core`, `window`, `app-frame`, or `self-body` cell
+ *   (e.g. docking Core above Standard in a `window` unlocks the shared column so Core is not clamped to 46px).
+ * - Restores `lockedIntrinsic` on any single-span track occupied solely by an intrinsic `standard` panel
+ *   (e.g. moving Core from top of Standard to its side restores Standard to 46px while Core fills remaining width).
+ */
+export function syncSharedIntrinsicTracks(
+  grid: SeamGrid,
+  panelsById: ReadonlyMap<string, CorePanelDescriptor>,
+  defaultMinPx = DEFAULT_MIN_TRACK_PX
+): SeamGrid {
+  const next = cloneSeamGrid(grid);
+  let dirty = false;
+
+  const isFlexPanelCell = (cell: MutableCell): boolean => {
+    if (cell.kind !== 'panel' || !cell.panelId) return true;
+    const child = panelsById.get(cell.panelId);
+    return !child || child.variant !== 'standard';
+  };
+
+  for (let c = 0; c < next.colTracks.length; c++) {
+    const colTrack = next.colTracks[c];
+    if (colTrack.collapsed) continue;
+
+    const overlapping = next.cells.filter(
+      (cell) => cell.kind !== 'subheader' && cell.c0 <= c && cell.c1 > c
+    );
+    if (overlapping.length === 0) continue;
+
+    // Only unlock this track if an overlapping non-standard (Core/Window/self-body) cell
+    // has ZERO flexible columns across its entire span [c0..c1) (e.g. Core docked above Standard in a Window).
+    // A Core panel that merely straddles this column while owning other flex columns is NOT clamped.
+    const trappedFlexOccupant = overlapping.some((cell) => {
+      if (!isFlexPanelCell(cell)) return false;
+      for (let k = cell.c0; k < cell.c1; k++) {
+        if (next.colTracks[k]?.fixedPx === null) return false;
+      }
+      return true;
+    });
+
+    if (trappedFlexOccupant) {
+      if (colTrack.fixedPx !== null || colTrack.lockedIntrinsic) {
+        colTrack.fixedPx = null;
+        colTrack.lockedIntrinsic = false;
+        colTrack.discreteSizes = undefined;
+        colTrack.activeDiscreteIdx = undefined;
+        colTrack.ownerPanelId = undefined;
+        colTrack.weight = colTrack.weight > 0 ? colTrack.weight : 1;
+        colTrack.minPx = Math.max(colTrack.minPx ?? 0, defaultMinPx);
+        dirty = true;
+      }
+      continue;
+    }
+
+    const contained = overlapping.filter((cell) => cell.c0 === c && cell.c1 === c + 1);
+    if (
+      contained.length === 1 &&
+      contained[0].kind === 'panel' &&
+      contained[0].panelId &&
+      !overlapping.some((cell) => cell.id !== contained[0].id && isFlexPanelCell(cell) && cell.c1 - cell.c0 === 1)
+    ) {
+      const child = panelsById.get(contained[0].panelId);
+      if (child?.variant === 'standard') {
+        const spec = resolvePanelTrackSpec(child, 'col', defaultMinPx);
+        const wouldTrapFlex = overlapping.some((cell) => {
+          if (cell.id === contained[0].id || !isFlexPanelCell(cell)) return false;
+          for (let k = cell.c0; k < cell.c1; k++) {
+            if (k !== c && next.colTracks[k]?.fixedPx === null) return false;
+          }
+          return true;
+        });
+        if (
+          !wouldTrapFlex &&
+          spec.lockedIntrinsic &&
+          spec.fixedPx !== null &&
+          (!colTrack.lockedIntrinsic || colTrack.ownerPanelId !== child.id || colTrack.fixedPx !== spec.fixedPx)
+        ) {
+          colTrack.weight = 0;
+          colTrack.fixedPx = spec.fixedPx;
+          colTrack.minPx = spec.minPx;
+          colTrack.lockedIntrinsic = true;
+          colTrack.discreteSizes = spec.discreteSizes;
+          colTrack.activeDiscreteIdx = spec.activeDiscreteIdx;
+          colTrack.ownerPanelId = child.id;
+          dirty = true;
+        }
+      }
+    }
+  }
+
+  for (let r = 0; r < next.rowTracks.length; r++) {
+    const rowTrack = next.rowTracks[r];
+    if (rowTrack.collapsed) continue;
+    const isSubheaderRow = next.cells.some(
+      (cell) => cell.kind === 'subheader' && cell.r0 === r && cell.r1 === r + 1
+    );
+    if (isSubheaderRow) continue;
+
+    const overlapping = next.cells.filter(
+      (cell) => cell.kind !== 'subheader' && cell.r0 <= r && cell.r1 > r
+    );
+    if (overlapping.length === 0) continue;
+
+    const trappedFlexOccupant = overlapping.some((cell) => {
+      if (!isFlexPanelCell(cell)) return false;
+      for (let k = cell.r0; k < cell.r1; k++) {
+        if (next.rowTracks[k]?.fixedPx === null) return false;
+      }
+      return true;
+    });
+
+    if (trappedFlexOccupant) {
+      if (rowTrack.fixedPx !== null || rowTrack.lockedIntrinsic) {
+        rowTrack.fixedPx = null;
+        rowTrack.lockedIntrinsic = false;
+        rowTrack.discreteSizes = undefined;
+        rowTrack.activeDiscreteIdx = undefined;
+        rowTrack.ownerPanelId = undefined;
+        rowTrack.weight = rowTrack.weight > 0 ? rowTrack.weight : 1;
+        rowTrack.minPx = Math.max(rowTrack.minPx ?? 0, defaultMinPx);
+        dirty = true;
+      }
+      continue;
+    }
+
+    const contained = overlapping.filter((cell) => cell.r0 === r && cell.r1 === r + 1);
+    if (
+      contained.length === 1 &&
+      contained[0].kind === 'panel' &&
+      contained[0].panelId &&
+      !overlapping.some((cell) => cell.id !== contained[0].id && isFlexPanelCell(cell) && cell.r1 - cell.r0 === 1)
+    ) {
+      const child = panelsById.get(contained[0].panelId);
+      if (child?.variant === 'standard') {
+        const spec = resolvePanelTrackSpec(child, 'row', defaultMinPx);
+        const wouldTrapFlex = overlapping.some((cell) => {
+          if (cell.id === contained[0].id || !isFlexPanelCell(cell)) return false;
+          for (let k = cell.r0; k < cell.r1; k++) {
+            if (k !== r && next.rowTracks[k]?.fixedPx === null) return false;
+          }
+          return true;
+        });
+        if (
+          !wouldTrapFlex &&
+          spec.lockedIntrinsic &&
+          spec.fixedPx !== null &&
+          (!rowTrack.lockedIntrinsic || rowTrack.ownerPanelId !== child.id || rowTrack.fixedPx !== spec.fixedPx)
+        ) {
+          rowTrack.weight = 0;
+          rowTrack.fixedPx = spec.fixedPx;
+          rowTrack.minPx = spec.minPx;
+          rowTrack.lockedIntrinsic = true;
+          rowTrack.discreteSizes = spec.discreteSizes;
+          rowTrack.activeDiscreteIdx = spec.activeDiscreteIdx;
+          rowTrack.ownerPanelId = child.id;
+          dirty = true;
+        }
+      }
+    }
+  }
+
+  return dirty ? next : grid;
+}
+
+/**
  * SYMMETRIC 2D TRACK-GRID INSERTION (Horizontal === Vertical)
  * Inserts `panelId` along any grid line (`axis`, `lineIdx`, `side`) spanning `[startIdx, endIdx)`.
  */
@@ -507,19 +901,35 @@ export function insertPanelIntoSeamGrid(
   grid: SeamGrid,
   panelId: string,
   target: SeamInsertTarget,
-  options?: { readonly splitFraction?: number; readonly subheaderPx?: number; readonly minTrackPx?: number }
+  options?: {
+    readonly splitFraction?: number;
+    readonly subheaderPx?: number;
+    readonly minTrackPx?: number;
+    readonly panelDescriptor?: CorePanelDescriptor;
+    readonly hostPanelDescriptor?: CorePanelDescriptor;
+  }
 ): SeamGrid | null {
   if (grid.cells.some((c) => c.kind === 'panel' && c.panelId === panelId)) {
     return null;
   }
 
   const { axis, lineIdx, side, startIdx, endIdx } = target;
-  const frac = Math.min(0.75, Math.max(0.15, options?.splitFraction ?? 0.32));
   const subheaderPx = options?.subheaderPx ?? DEFAULT_SUBHEADER_PX;
   const minTrackPx = options?.minTrackPx ?? DEFAULT_MIN_TRACK_PX;
 
   const next = cloneSeamGrid(grid);
   const isHorizLine = axis === 'horizontal';
+  const trackSpec = resolvePanelTrackSpec(
+    options?.panelDescriptor,
+    isHorizLine ? 'row' : 'col',
+    minTrackPx
+  );
+  const isStdInCore =
+    options?.hostPanelDescriptor?.variant === 'core' &&
+    options?.panelDescriptor?.variant === 'standard' &&
+    trackSpec.fixedPx === null;
+  const baseFrac = options?.splitFraction ?? (isStdInCore ? 0.44 : 0.32);
+  const frac = Math.min(0.75, Math.max(0.15, isStdInCore ? Math.max(0.44, baseFrac) : baseFrac));
   const tracks = isHorizLine ? next.rowTracks : next.colTracks;
   const isLowSide = side === 'top' || side === 'left';
 
@@ -545,18 +955,41 @@ export function insertPanelIntoSeamGrid(
   let newMain0: number;
   let newMain1: number;
 
+  const resolvedFlexMinPx = isStdInCore
+    ? Math.max(trackSpec.minPx, isHorizLine ? 100 : 140)
+    : options?.panelDescriptor
+      ? trackSpec.minPx
+      : minTrackPx;
+
+  const makeInsertedTrack = (flexWeight: number, fallbackMin: number): MutableTrack =>
+    trackSpec.fixedPx !== null
+      ? {
+          id: nextSeamId(isHorizLine ? 'row' : 'col'),
+          weight: 0,
+          fixedPx: trackSpec.fixedPx,
+          minPx: trackSpec.minPx,
+          lockedIntrinsic: trackSpec.lockedIntrinsic,
+          discreteSizes: trackSpec.discreteSizes,
+          activeDiscreteIdx: trackSpec.activeDiscreteIdx,
+          ownerPanelId: panelId,
+        }
+      : {
+          id: nextSeamId(isHorizLine ? 'row' : 'col'),
+          weight: flexWeight,
+          fixedPx: null,
+          minPx: options?.panelDescriptor ? resolvedFlexMinPx : fallbackMin,
+          ownerPanelId: panelId,
+        };
+
   if (targetTrack.fixedPx === null) {
-    // CASE A: Flexible track -> split targetTrack proportionally
+    // CASE A: Flexible track -> split proportionally (or insert intrinsic track preserving full flex weight)
     const origW = targetTrack.weight || 1;
-    const newTrack: MutableTrack = {
-      id: nextSeamId(isHorizLine ? 'row' : 'col'),
-      weight: origW * frac,
-      fixedPx: null,
-      minPx: targetTrack.minPx ?? minTrackPx,
-    };
+    const isFixedNew = trackSpec.fixedPx !== null;
+    const newTrack = makeInsertedTrack(origW * frac, targetTrack.minPx ?? minTrackPx);
     const remTrack: MutableTrack = {
+      ...targetTrack,
       id: nextSeamId(isHorizLine ? 'row' : 'col'),
-      weight: origW * (1 - frac),
+      weight: isFixedNew ? origW : origW * (1 - frac),
       fixedPx: null,
       minPx: targetTrack.minPx ?? minTrackPx,
     };
@@ -656,14 +1089,9 @@ export function insertPanelIntoSeamGrid(
       }
     } else {
       // Sub-case B2: Never crush fixed subheader -> insert fresh flexible track at lineIdx
-      const totalFlex = tracks.reduce((sum, t) => sum + (t.fixedPx !== null ? 0 : t.weight), 0) || 1;
+      const rawFlex = tracks.reduce((sum, t) => sum + (t.fixedPx !== null ? 0 : t.weight), 0);
       const insIdx = lineIdx;
-      const newTrack: MutableTrack = {
-        id: nextSeamId(isHorizLine ? 'row' : 'col'),
-        weight: totalFlex * 0.36,
-        fixedPx: null,
-        minPx: minTrackPx,
-      };
+      const newTrack = makeInsertedTrack(rawFlex === 0 ? 1 : rawFlex * 0.36, minTrackPx);
       tracks.splice(insIdx, 0, newTrack);
       newMain0 = insIdx;
       newMain1 = insIdx + 1;
@@ -719,6 +1147,34 @@ export function resizeSeamTrackWithCascade(
   const n = tracks.length;
   if (seamIdx <= 0 || seamIdx >= n) return grid;
 
+  // 0. Check if an immediately adjacent track has discrete intrinsic steps (e.g. Photoshop Tools 46px <-> 80px)
+  const leftTrack = tracks[seamIdx - 1];
+  const rightTrack = tracks[seamIdx];
+  const discreteTargetIdx =
+    leftTrack.lockedIntrinsic && leftTrack.discreteSizes && leftTrack.discreteSizes.length > 1
+      ? seamIdx - 1
+      : rightTrack.lockedIntrinsic && rightTrack.discreteSizes && rightTrack.discreteSizes.length > 1
+        ? seamIdx
+        : -1;
+
+  if (discreteTargetIdx !== -1 && Math.abs(deltaPx) >= 12) {
+    const t = tracks[discreteTargetIdx];
+    const sizes = t.discreteSizes!;
+    const curPx = t.fixedPx ?? sizes[0];
+    let curIdx = sizes.indexOf(curPx);
+    if (curIdx === -1) curIdx = 0;
+    const isLeftSide = discreteTargetIdx === seamIdx - 1;
+    const stepDir = isLeftSide ? (deltaPx > 0 ? 1 : -1) : (deltaPx < 0 ? 1 : -1);
+    const nextIdx = Math.max(0, Math.min(sizes.length - 1, curIdx + stepDir));
+    if (nextIdx !== curIdx) {
+      t.fixedPx = sizes[nextIdx];
+      t.minPx = sizes[nextIdx];
+      t.activeDiscreteIdx = nextIdx;
+      return next;
+    }
+    return grid;
+  }
+
   // Locate nearest flexible tracks on BOTH sides of the seam so panels docked above/beside
   // a fixed 32px subheader remain smoothly resizable while the fixed track rides rigidly.
   let prevFlexIdx = -1;
@@ -757,46 +1213,224 @@ export function resizeSeamTrackWithCascade(
     }
   }
 
+  const isCol = trackType === 'col';
+  const getM0 = (cell: MutableCell) => (isCol ? cell.c0 : cell.r0);
+  const getM1 = (cell: MutableCell) => (isCol ? cell.c1 : cell.r1);
+  const setM0 = (cell: MutableCell, v: number) => {
+    if (isCol) cell.c0 = v;
+    else cell.r0 = v;
+  };
+  const setM1 = (cell: MutableCell, v: number) => {
+    if (isCol) cell.c1 = v;
+    else cell.r1 = v;
+  };
+
+  const hasContainedCell = (trackIdx: number): boolean =>
+    next.cells.some((cell) => getM0(cell) === trackIdx && getM1(cell) === trackIdx + 1);
+
+  const cellSpanPx = (cell: MutableCell): number => {
+    let sum = 0;
+    for (let k = getM0(cell); k < getM1(cell); k++) sum += px[k];
+    return sum;
+  };
+
+  const cellMinPx = (cell: MutableCell): number => {
+    if (cell.kind === 'subheader') return tracks[getM0(cell)]?.fixedPx ?? DEFAULT_SUBHEADER_PX;
+    let best = defaultMinPx;
+    for (let k = getM0(cell); k < getM1(cell); k++) {
+      const t = tracks[k];
+      if (t?.fixedPx !== null && t?.fixedPx !== undefined) {
+        best = Math.max(best, t.fixedPx);
+      } else if (t?.minPx !== undefined) {
+        best = Math.max(best, t.minPx);
+      }
+    }
+    return best;
+  };
+
+  /**
+   * Computes how much `px[shrinkIdx]` can shrink while `px[growIdx]` grows by the same amount
+   * without violating any cell's minimum size. Cells that span BOTH `shrinkIdx` and `growIdx`
+   * have constant total size (`-d + d = 0`) and impose zero restriction.
+   */
+  const maxShrinkTransfer = (shrinkIdx: number, growIdx: number): number => {
+    let limit = px[shrinkIdx];
+    if (limit <= 0) return 0;
+    for (let j = 0; j < next.cells.length; j++) {
+      const cell = next.cells[j];
+      const m0 = getM0(cell);
+      const m1 = getM1(cell);
+      const containsShrink = m0 <= shrinkIdx && m1 > shrinkIdx;
+      const containsGrow = m0 <= growIdx && m1 > growIdx;
+      if (containsShrink && !containsGrow) {
+        const slack = Math.max(0, cellSpanPx(cell) - cellMinPx(cell));
+        if (slack < limit) limit = slack;
+      }
+    }
+    return Math.max(0, limit);
+  };
+
   let absorbed = 0;
+  let curSeam = seamIdx;
+  let swappedAny = false;
 
   if (deltaPx > 0) {
-    // Pushing right / down: shrink flex tracks[nextFlexIdx .. n-1], grow tracks[prevFlexIdx]
+    // Pushing right / down
     let remaining = deltaPx;
-    for (let i = nextFlexIdx; i < n && remaining > 0.001; i++) {
-      if (tracks[i].fixedPx !== null) continue;
-      const minPx = tracks[i].minPx ?? defaultMinPx;
-      const reclaimable = Math.max(0, px[i] - minPx);
-      const take = Math.min(remaining, reclaimable);
-      if (take > 0) {
-        px[i] -= take;
-        absorbed += take;
-        remaining -= take;
+    let guard = 0;
+    while (remaining > 0.001 && guard++ < n + 2) {
+      // Disjoint Seam Crossing: if track `curSeam` is a phantom overlap band (zero strictly
+      // contained cells), shrink it to 0 without affecting straddling siblings, then swap
+      // across the disjoint seam `curSeam + 1` so independent panes never push each other.
+      if (
+        curSeam < n &&
+        curSeam - 1 >= 0 &&
+        tracks[curSeam].fixedPx === null &&
+        tracks[curSeam - 1].fixedPx === null &&
+        !hasContainedCell(curSeam)
+      ) {
+        const take = Math.min(remaining, maxShrinkTransfer(curSeam, curSeam - 1));
+        if (take > 0) {
+          px[curSeam] -= take;
+          px[curSeam - 1] += take;
+          absorbed += take;
+          remaining -= take;
+        }
+        if (px[curSeam] <= 0.01 && remaining > 0.001 && curSeam + 1 < n) {
+          const a = curSeam;
+          const b = curSeam + 1;
+          for (let j = 0; j < next.cells.length; j++) {
+            const cell = next.cells[j];
+            const m0 = getM0(cell);
+            const m1 = getM1(cell);
+            if (m0 === a) setM0(cell, b);
+            else if (m0 === b) setM0(cell, a);
+            if (m1 === a) setM1(cell, b);
+            else if (m1 === b) setM1(cell, a);
+          }
+          curSeam = b;
+          swappedAny = true;
+          continue;
+        }
+        if (take <= 0.001) break;
+        continue;
       }
+
+      // Standard Divider Pushing cascade from `curSeam` onward
+      let localPrev = -1;
+      for (let i = curSeam - 1; i >= 0; i--) {
+        if (tracks[i].fixedPx === null) {
+          localPrev = i;
+          break;
+        }
+      }
+      let localNext = -1;
+      for (let i = curSeam; i < n; i++) {
+        if (tracks[i].fixedPx === null) {
+          localNext = i;
+          break;
+        }
+      }
+      if (localPrev < 0 || localNext < 0) break;
+
+      let stepAbsorbed = 0;
+      for (let i = localNext; i < n && remaining > 0.001; i++) {
+        if (tracks[i].fixedPx !== null) continue;
+        const reclaimable = hasContainedCell(i)
+          ? maxShrinkTransfer(i, localPrev)
+          : maxShrinkTransfer(i, localPrev);
+        const take = Math.min(remaining, reclaimable);
+        if (take > 0) {
+          px[i] -= take;
+          stepAbsorbed += take;
+          remaining -= take;
+        }
+      }
+      px[localPrev] += stepAbsorbed;
+      absorbed += stepAbsorbed;
+      if (stepAbsorbed <= 0.001) break;
     }
-    px[prevFlexIdx] += absorbed;
   } else {
-    // Pushing left / up: shrink flex tracks[prevFlexIdx .. 0], grow tracks[nextFlexIdx]
+    // Pushing left / up
     let remaining = -deltaPx;
-    for (let i = prevFlexIdx; i >= 0 && remaining > 0.001; i--) {
-      if (tracks[i].fixedPx !== null) continue;
-      const minPx = tracks[i].minPx ?? defaultMinPx;
-      const reclaimable = Math.max(0, px[i] - minPx);
-      const take = Math.min(remaining, reclaimable);
-      if (take > 0) {
-        px[i] -= take;
-        absorbed += take;
-        remaining -= take;
+    let guard = 0;
+    while (remaining > 0.001 && guard++ < n + 2) {
+      // Disjoint Seam Crossing: if track `curSeam - 1` is a phantom overlap band (zero strictly
+      // contained cells), shrink it to 0 and swap across disjoint seam `curSeam - 1`.
+      if (
+        curSeam - 1 >= 0 &&
+        curSeam < n &&
+        tracks[curSeam - 1].fixedPx === null &&
+        tracks[curSeam].fixedPx === null &&
+        !hasContainedCell(curSeam - 1)
+      ) {
+        const take = Math.min(remaining, maxShrinkTransfer(curSeam - 1, curSeam));
+        if (take > 0) {
+          px[curSeam - 1] -= take;
+          px[curSeam] += take;
+          absorbed += take;
+          remaining -= take;
+        }
+        if (px[curSeam - 1] <= 0.01 && remaining > 0.001 && curSeam - 1 > 0) {
+          const a = curSeam - 1;
+          const b = curSeam;
+          for (let j = 0; j < next.cells.length; j++) {
+            const cell = next.cells[j];
+            const m0 = getM0(cell);
+            const m1 = getM1(cell);
+            if (m0 === a) setM0(cell, b);
+            else if (m0 === b) setM0(cell, a);
+            if (m1 === a) setM1(cell, b);
+            else if (m1 === b) setM1(cell, a);
+          }
+          curSeam = a;
+          swappedAny = true;
+          continue;
+        }
+        if (take <= 0.001) break;
+        continue;
       }
+
+      // Standard Divider Pushing cascade from `curSeam - 1` backward
+      let localPrev = -1;
+      for (let i = curSeam - 1; i >= 0; i--) {
+        if (tracks[i].fixedPx === null) {
+          localPrev = i;
+          break;
+        }
+      }
+      let localNext = -1;
+      for (let i = curSeam; i < n; i++) {
+        if (tracks[i].fixedPx === null) {
+          localNext = i;
+          break;
+        }
+      }
+      if (localPrev < 0 || localNext < 0) break;
+
+      let stepAbsorbed = 0;
+      for (let i = localPrev; i >= 0 && remaining > 0.001; i--) {
+        if (tracks[i].fixedPx !== null) continue;
+        const reclaimable = maxShrinkTransfer(i, localNext);
+        const take = Math.min(remaining, reclaimable);
+        if (take > 0) {
+          px[i] -= take;
+          stepAbsorbed += take;
+          remaining -= take;
+        }
+      }
+      px[localNext] += stepAbsorbed;
+      absorbed += stepAbsorbed;
+      if (stepAbsorbed <= 0.001) break;
     }
-    px[nextFlexIdx] += absorbed;
   }
 
-  if (absorbed <= 0.001) return grid;
+  if (absorbed <= 0.001 && !swappedAny) return grid;
 
   // Convert back to normalized weights preserving totalFlexWeight
   for (let i = 0; i < n; i++) {
     if (tracks[i].fixedPx === null) {
-      tracks[i].weight = Math.max(0.001, (px[i] / availFlexPx) * totalFlexWeight);
+      tracks[i].weight = Math.max(0.0001, (px[i] / availFlexPx) * totalFlexWeight);
     }
   }
 
@@ -913,7 +1547,9 @@ export function hydrateSeamGridFromPanels(
   const defaultHasSubheader = variant === 'core' || variant === 'app-frame';
   const hasSubheaderRow = options.hasSubheaderRow ?? defaultHasSubheader;
   const subheaderPx = options.subheaderPx ?? DEFAULT_SUBHEADER_PX;
-  const minTrackPx = options.minTrackPx ?? DEFAULT_MIN_TRACK_PX;
+  const minTrackPx =
+    options.minTrackPx ??
+    (variant === 'standard' || variant === 'window' ? 0 : DEFAULT_MIN_TRACK_PX);
   const hideSelf = options.hideOriginalContent ?? (variant === 'app-frame' || variant === 'window');
 
   const top: CorePanelDescriptor[] = [];
@@ -950,6 +1586,32 @@ export function hydrateSeamGridFromPanels(
         kind: 'panel',
         panelId: center[0].id,
       };
+      const colSpec = resolvePanelTrackSpec(center[0], 'col', minTrackPx);
+      if (colSpec.fixedPx !== null && next.colTracks[next.cells[selfIdx].c0]) {
+        next.colTracks[next.cells[selfIdx].c0] = {
+          ...next.colTracks[next.cells[selfIdx].c0],
+          weight: 0,
+          fixedPx: colSpec.fixedPx,
+          minPx: colSpec.minPx,
+          lockedIntrinsic: colSpec.lockedIntrinsic,
+          discreteSizes: colSpec.discreteSizes,
+          activeDiscreteIdx: colSpec.activeDiscreteIdx,
+          ownerPanelId: center[0].id,
+        };
+      }
+      const rowSpec = resolvePanelTrackSpec(center[0], 'row', minTrackPx);
+      if (rowSpec.fixedPx !== null && next.rowTracks[next.cells[selfIdx].r0]) {
+        next.rowTracks[next.cells[selfIdx].r0] = {
+          ...next.rowTracks[next.cells[selfIdx].r0],
+          weight: 0,
+          fixedPx: rowSpec.fixedPx,
+          minPx: rowSpec.minPx,
+          lockedIntrinsic: rowSpec.lockedIntrinsic,
+          discreteSizes: rowSpec.discreteSizes,
+          activeDiscreteIdx: rowSpec.activeDiscreteIdx,
+          ownerPanelId: center[0].id,
+        };
+      }
     }
     grid = next;
     for (let i = 1; i < center.length; i++) {
@@ -958,7 +1620,7 @@ export function hydrateSeamGridFromPanels(
         grid,
         center[i].id,
         { axis: 'vertical', lineIdx: grid.colTracks.length, side: 'right', startIdx: rStart, endIdx: grid.rowTracks.length },
-        { splitFraction: 0.5, subheaderPx, minTrackPx }
+        { splitFraction: 0.5, subheaderPx, minTrackPx, panelDescriptor: center[i] }
       );
       if (inserted) grid = inserted;
     }
@@ -969,19 +1631,19 @@ export function hydrateSeamGridFromPanels(
         grid,
         center[i].id,
         { axis: 'vertical', lineIdx: grid.colTracks.length, side: 'right', startIdx: rStart, endIdx: grid.rowTracks.length },
-        { splitFraction: 0.5, subheaderPx, minTrackPx }
+        { splitFraction: 0.5, subheaderPx, minTrackPx, panelDescriptor: center[i] }
       );
       if (inserted) grid = inserted;
     }
   }
 
-  // Insert bottom panels spanning the center body columns (below subheader)
+  // Hydrate bottom panels
   for (let i = 0; i < bottom.length; i++) {
     const inserted = insertPanelIntoSeamGrid(
       grid,
       bottom[i].id,
       { axis: 'horizontal', lineIdx: grid.rowTracks.length, side: 'bottom', startIdx: 0, endIdx: grid.colTracks.length },
-      { splitFraction: 0.26, subheaderPx, minTrackPx }
+      { splitFraction: 0.26, subheaderPx, minTrackPx, panelDescriptor: bottom[i] }
     );
     if (inserted) grid = inserted;
   }
@@ -993,7 +1655,7 @@ export function hydrateSeamGridFromPanels(
       grid,
       left[i].id,
       { axis: 'vertical', lineIdx: 0, side: 'left', startIdx: bodyRowStart, endIdx: grid.rowTracks.length },
-      { splitFraction: 0.22, subheaderPx, minTrackPx }
+      { splitFraction: 0.22, subheaderPx, minTrackPx, panelDescriptor: left[i] }
     );
     if (inserted) grid = inserted;
   }
@@ -1004,7 +1666,7 @@ export function hydrateSeamGridFromPanels(
       grid,
       right[i].id,
       { axis: 'vertical', lineIdx: grid.colTracks.length, side: 'right', startIdx: bodyRowStart, endIdx: grid.rowTracks.length },
-      { splitFraction: 0.24, subheaderPx, minTrackPx }
+      { splitFraction: 0.24, subheaderPx, minTrackPx, panelDescriptor: right[i] }
     );
     if (inserted) grid = inserted;
   }
@@ -1015,7 +1677,7 @@ export function hydrateSeamGridFromPanels(
       grid,
       top[i].id,
       { axis: 'horizontal', lineIdx: bodyRowStart, side: 'top', startIdx: 0, endIdx: grid.colTracks.length },
-      { splitFraction: 0.22, subheaderPx, minTrackPx }
+      { splitFraction: 0.22, subheaderPx, minTrackPx, panelDescriptor: top[i] }
     );
     if (inserted) grid = inserted;
   }
@@ -1031,4 +1693,227 @@ export function hydrateSeamGridFromPanels(
   }
 
   return compactSeamGrid(grid, subheaderPx);
+}
+
+/**
+ * Updates an intrinsic/fixed track size for a docked panel (e.g. toggling Photoshop Tools
+ * between 1-column 46px and 2-column 80px while docked).
+ */
+export function setSeamPanelFixedSize(
+  grid: SeamGrid,
+  panelId: string,
+  widthPx?: number,
+  heightPx?: number
+): SeamGrid {
+  const cell = grid.cells.find((c) => c.kind === 'panel' && c.panelId === panelId);
+  if (!cell) return grid;
+
+  const next = cloneSeamGrid(grid);
+  let changed = false;
+
+  if (typeof widthPx === 'number' && widthPx > 0 && cell.c1 - cell.c0 === 1) {
+    const track = next.colTracks[cell.c0];
+    if (track && (track.lockedIntrinsic || track.ownerPanelId === panelId)) {
+      if (track.fixedPx !== widthPx) {
+        track.fixedPx = widthPx;
+        track.minPx = widthPx;
+        if (track.discreteSizes) {
+          const idx = track.discreteSizes.indexOf(widthPx);
+          if (idx !== -1) track.activeDiscreteIdx = idx;
+        }
+        changed = true;
+      }
+    }
+  }
+
+  if (typeof heightPx === 'number' && heightPx > 0 && cell.r1 - cell.r0 === 1) {
+    const track = next.rowTracks[cell.r0];
+    if (track && (track.lockedIntrinsic || track.ownerPanelId === panelId)) {
+      if (track.fixedPx !== heightPx) {
+        track.fixedPx = heightPx;
+        track.minPx = heightPx;
+        if (track.discreteSizes) {
+          const idx = track.discreteSizes.indexOf(heightPx);
+          if (idx !== -1) track.activeDiscreteIdx = idx;
+        }
+        changed = true;
+      }
+    }
+  }
+
+  return changed ? next : grid;
+}
+
+export interface WindowMinSizeResult {
+  readonly minWidth: number;
+  readonly minHeight: number;
+  readonly hasOnlyCore: boolean;
+  readonly hasOnlyStandard: boolean;
+  readonly hasEmptyCanvasCol: boolean;
+  readonly hasEmptyCanvasRow: boolean;
+}
+
+/**
+ * Solves the hybrid minimum bounding size & empty-canvas semantics of a docked `window` container:
+ * - Only `core` children -> zero empty canvas spacing; core children fill 100%.
+ * - Only `standard` children -> children hold exact intrinsic sizes; expanding window reveals empty body canvas.
+ * - Mixed (`core` + `standard`) -> `standard` holds exact intrinsic sizes; `core` fills remaining space.
+ */
+export function computeWindowMinSize(
+  windowGrid: SeamGrid | undefined,
+  childPanels: readonly CorePanelDescriptor[],
+  allGrids?: Readonly<Record<string, SeamGrid>>
+): WindowMinSizeResult {
+  if (!windowGrid || childPanels.length === 0) {
+    return {
+      minWidth: DEFAULT_MIN_TRACK_PX,
+      minHeight: DEFAULT_MIN_TRACK_PX,
+      hasOnlyCore: false,
+      hasOnlyStandard: false,
+      hasEmptyCanvasCol: false,
+      hasEmptyCanvasRow: false,
+    };
+  }
+
+  let coreCount = 0;
+  let stdCount = 0;
+  for (let i = 0; i < childPanels.length; i++) {
+    const v = childPanels[i].variant;
+    if (v === 'standard') stdCount++;
+    else coreCount++;
+  }
+
+  const colMinForTrack = (c: number): number => {
+    const tr = windowGrid.colTracks[c];
+    if (!tr) return 0;
+    if (tr.fixedPx !== null) return tr.fixedPx;
+    let best = tr.minPx ?? 0;
+    for (const cell of windowGrid.cells) {
+      if (cell.kind === 'panel' && cell.panelId && cell.c0 === c && cell.c1 === c + 1) {
+        const child = childPanels.find((p) => p.id === cell.panelId);
+        if (child?.variant === 'window' && allGrids?.[child.id]) {
+          const grandChildren = childPanels;
+          const nested = computeWindowMinSize(allGrids[child.id], grandChildren, allGrids);
+          best = Math.max(best, nested.minWidth);
+        } else {
+          const spec = resolvePanelTrackSpec(child, 'col');
+          best = Math.max(best, spec.fixedPx ?? spec.minPx);
+        }
+      }
+    }
+    return best;
+  };
+
+  const rowMinForTrack = (r: number): number => {
+    const tr = windowGrid.rowTracks[r];
+    if (!tr) return 0;
+    if (tr.fixedPx !== null) return tr.fixedPx;
+    let best = tr.minPx ?? 0;
+    for (const cell of windowGrid.cells) {
+      if (cell.kind === 'panel' && cell.panelId && cell.r0 === r && cell.r1 === r + 1) {
+        const child = childPanels.find((p) => p.id === cell.panelId);
+        const spec = resolvePanelTrackSpec(child, 'row');
+        best = Math.max(best, spec.fixedPx ?? spec.minPx);
+      }
+    }
+    return best;
+  };
+
+  let minWidth = 0;
+  let allColsFixed = true;
+  for (let c = 0; c < windowGrid.colTracks.length; c++) {
+    if (windowGrid.colTracks[c].fixedPx === null) allColsFixed = false;
+    minWidth += colMinForTrack(c);
+  }
+
+  let minHeight = 0;
+  let allRowsFixed = true;
+  for (let r = 0; r < windowGrid.rowTracks.length; r++) {
+    if (windowGrid.rowTracks[r].fixedPx === null) allRowsFixed = false;
+    minHeight += rowMinForTrack(r);
+  }
+
+  return {
+    minWidth: Math.max(32, minWidth),
+    minHeight: Math.max(32, minHeight),
+    hasOnlyCore: coreCount > 0 && stdCount === 0,
+    hasOnlyStandard: stdCount > 0 && coreCount === 0,
+    hasEmptyCanvasCol: stdCount > 0 && coreCount === 0 && allColsFixed,
+    hasEmptyCanvasRow: stdCount > 0 && coreCount === 0 && allRowsFixed,
+  };
+}
+
+/**
+ * Deep Collapsing (Docked Track Fold):
+ * Converts the track hosting `panelId` along `axis` into a slim fixed rail (`railPx`),
+ * saving its prior weight/fixedPx so sibling flex tracks expand cleanly to fill freed space.
+ */
+export function collapseSeamCell(
+  grid: SeamGrid,
+  panelId: string,
+  axis: 'horizontal' | 'vertical',
+  railPx = DEFAULT_DEEP_COLLAPSE_RAIL_PX
+): SeamGrid {
+  const cell = grid.cells.find((c) => c.kind === 'panel' && c.panelId === panelId);
+  if (!cell) return grid;
+
+  const next = cloneSeamGrid(grid);
+  const tryCollapseAxis = (targetAxis: 'horizontal' | 'vertical'): boolean => {
+    const tracks = targetAxis === 'horizontal' ? next.rowTracks : next.colTracks;
+    const idx = targetAxis === 'horizontal' ? cell.r0 : cell.c0;
+    const spanEnd = targetAxis === 'horizontal' ? cell.r1 : cell.c1;
+    if (spanEnd - idx !== 1) return false;
+    const track = tracks[idx];
+    if (!track || track.collapsed) return false;
+    // Never fold the sole remaining track in an axis without siblings
+    if (tracks.length <= 1) return false;
+    // Never fold an axis when another non-subheader panel shares the exact same track
+    // (e.g. a split right sidebar shares col[2]; each half must fold horizontally instead of crushing its neighbor)
+    const hasSharedTrackSibling = next.cells.some((other) => {
+      if (other.id === cell.id || other.kind === 'subheader') return false;
+      return targetAxis === 'horizontal'
+        ? other.r0 === idx && other.r1 === idx + 1
+        : other.c0 === idx && other.c1 === idx + 1;
+    });
+    if (hasSharedTrackSibling) return false;
+
+    track.restoredWeight = track.weight;
+    track.restoredFixedPx = track.fixedPx;
+    track.weight = 0;
+    track.fixedPx = railPx;
+    track.collapsed = true;
+    track.collapsedByPanelId = panelId;
+    return true;
+  };
+
+  if (tryCollapseAxis(axis)) return next;
+  const altAxis: 'horizontal' | 'vertical' = axis === 'horizontal' ? 'vertical' : 'horizontal';
+  if (tryCollapseAxis(altAxis)) return next;
+
+  return grid;
+}
+
+/**
+ * Restores exact prior weights/fixedPx when expanding a Deep-Collapsed docked track.
+ */
+export function expandSeamCell(grid: SeamGrid, panelId: string): SeamGrid {
+  const next = cloneSeamGrid(grid);
+  let changed = false;
+
+  for (const trackList of [next.colTracks, next.rowTracks]) {
+    for (let i = 0; i < trackList.length; i++) {
+      const t = trackList[i];
+      if (t.collapsed && t.collapsedByPanelId === panelId) {
+        t.fixedPx = t.restoredFixedPx ?? null;
+        t.weight = t.restoredWeight ?? (t.fixedPx === null ? 1 : 0);
+        t.collapsed = false;
+        t.collapsedByPanelId = undefined;
+        t.restoredWeight = undefined;
+        t.restoredFixedPx = undefined;
+        changed = true;
+      }
+    }
+  }
+
+  return changed ? next : grid;
 }

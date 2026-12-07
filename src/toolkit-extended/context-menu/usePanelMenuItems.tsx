@@ -99,12 +99,8 @@ export function usePanelMenuItems({
         isAutoStack: undefined,
         stackSource: undefined,
         orientation: isLocked ? 'col' : (activeTab.state?.orientation || 'col'),
-        handleLocation: isLocked && (activeTab.state?.handleLocation === 'left' || activeTab.state?.handleLocation === 'right')
-          ? 'top'
-          : activeTab.state?.handleLocation,
-        tabPosition: isLocked && (activeTab.state?.tabPosition === 'left' || activeTab.state?.tabPosition === 'right')
-          ? 'top'
-          : activeTab.state?.tabPosition,
+        handleLocation: activeTab.state?.handleLocation,
+        tabPosition: activeTab.state?.tabPosition,
       },
     });
 
@@ -382,34 +378,30 @@ export function usePanelMenuItems({
           id: 'tab-pos-top',
           label: 'Tab Pos Top',
           checked: panel.state?.tabPosition === 'top' || !panel.state?.tabPosition,
-          onClick: () => updatePanelState({ tabPosition: 'top', orientation: 'col' }),
+          onClick: () => updatePanelState(isCore || isWindow ? { tabPosition: 'top' } : { tabPosition: 'top', orientation: 'col' }),
         },
         {
           id: 'tab-pos-bottom',
           label: 'Tab Pos Bottom',
           checked: panel.state?.tabPosition === 'bottom',
-          onClick: () => updatePanelState({ tabPosition: 'bottom', orientation: 'col' }),
+          onClick: () => updatePanelState(isCore || isWindow ? { tabPosition: 'bottom' } : { tabPosition: 'bottom', orientation: 'col' }),
         },
-        ...(!isCore && !isWindow
-          ? [
-              {
-                id: 'tab-pos-left',
-                label: 'Tab Pos Left',
-                checked: panel.state?.tabPosition === 'left',
-                onClick: () => updatePanelState({ tabPosition: 'left', orientation: 'row' }),
-              },
-              {
-                id: 'tab-pos-right',
-                label: 'Tab Pos Right',
-                checked: panel.state?.tabPosition === 'right',
-                onClick: () => updatePanelState({ tabPosition: 'right', orientation: 'row' }),
-              },
-            ]
-          : []),
+        {
+          id: 'tab-pos-left',
+          label: 'Tab Pos Left',
+          checked: panel.state?.tabPosition === 'left',
+          onClick: () => updatePanelState(isCore || isWindow ? { tabPosition: 'left' } : { tabPosition: 'left', orientation: 'row' }),
+        },
+        {
+          id: 'tab-pos-right',
+          label: 'Tab Pos Right',
+          checked: panel.state?.tabPosition === 'right',
+          onClick: () => updatePanelState(isCore || isWindow ? { tabPosition: 'right' } : { tabPosition: 'right', orientation: 'row' }),
+        },
       ],
     });
 
-    // 6. Handle Submenu (for Group Windows only: preserves aesthetic alternative handle in vertical flexbox layout)
+    // 6. Handle Submenu (for Group Windows only: supports all 4 sides)
     if (isWindow) {
       items.push({
         id: 'handle-submenu',
@@ -419,13 +411,25 @@ export function usePanelMenuItems({
             id: 'handle-top',
             label: 'Handle Location Top (default)',
             checked: !panel.state?.handleLocation || panel.state?.handleLocation === 'top',
-            onClick: () => updatePanelState({ handleLocation: 'top', orientation: 'col' }),
+            onClick: () => updatePanelState({ handleLocation: 'top' }),
           },
           {
             id: 'handle-bottom',
             label: 'Handle Location Bottom',
             checked: panel.state?.handleLocation === 'bottom',
-            onClick: () => updatePanelState({ handleLocation: 'bottom', orientation: 'col' }),
+            onClick: () => updatePanelState({ handleLocation: 'bottom' }),
+          },
+          {
+            id: 'handle-left',
+            label: 'Handle Location Left',
+            checked: panel.state?.handleLocation === 'left',
+            onClick: () => updatePanelState({ handleLocation: 'left' }),
+          },
+          {
+            id: 'handle-right',
+            label: 'Handle Location Right',
+            checked: panel.state?.handleLocation === 'right',
+            onClick: () => updatePanelState({ handleLocation: 'right' }),
           },
         ],
       });
@@ -601,13 +605,21 @@ export function usePanelMenuItems({
       );
     }
 
-    // 12. Minimize / Maximize
+    // 12. Minimize / Deep Collapse / Maximize
     items.push(
       {
         id: 'toggle-fold',
         label: isCollapsed ? 'Expand Panel' : 'Collapse Panel',
+        shortcut: 'Alt+Z',
         icon: isCollapsed ? 'unfold' : 'fold',
         onClick: () => actions.onToggleCollapse?.(panel.id),
+      },
+      {
+        id: 'toggle-deep-fold',
+        label: panel.state?.isDeepCollapsed ? 'Restore from Deep Rail' : 'Deep Collapse (2×∞ Rail)',
+        shortcut: 'Alt+Shift+Z',
+        icon: panel.state?.isDeepCollapsed ? 'unfold' : 'minimize',
+        onClick: () => actions.onToggleCollapse?.(panel.id, { deep: true }),
       },
       {
         id: 'toggle-maximize',

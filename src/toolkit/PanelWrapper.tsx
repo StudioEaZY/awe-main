@@ -9,6 +9,9 @@ import { PanelNestedContainer } from "./PanelNestedContainer";
 import { assertPanelInvariant, assertActionAllowed } from "./invariants";
 import { TabManager, reorderTabArray } from "./TabManager";
 import { PanelDragEvent } from "./touchSlop";
+import { globalShapeRegistry, resolveShapeClipPath } from "./ShapeRegistry";
+import { CollapseManager } from "./CollapseManager";
+import { globalCollapseVisualRegistry } from "./CollapseVisualRegistry";
 
 export interface PanelWrapperProps {
   panel: Panel;
@@ -23,7 +26,7 @@ export interface PanelWrapperProps {
   ) => void;
   onPopout?: (id: string, width?: number, height?: number) => void;
   onToggleFullScreen?: (id: string) => void;
-  onToggleCollapse?: (id: string) => void;
+  onToggleCollapse?: (id: string, opts?: { deep?: boolean }) => void;
   onClose: (id: string) => void;
   onDragStart?: (e: PanelDragEvent, panel: Panel) => void;
   isFloatingOffset?: boolean;
@@ -159,7 +162,11 @@ function PanelWrapperInner({
       isCollapsed: panel.isCollapsed,
       focus: () => focusPanel(panel.id),
       toggleCollapse: () => onToggleCollapse && onToggleCollapse(panel.id),
-      updateWindowSize: () => {}, // Docked panels don't support explicit auto-resizing yet
+      updateWindowSize: (width: number, height: number) => {
+        if (!isFloatingOffset && panel.variant === 'standard') {
+          actions.onSetDockedPanelSize?.(panel.id, width, height);
+        }
+      },
     }),
     [
       panel,
@@ -172,29 +179,26 @@ function PanelWrapperInner({
 
   const Component = componentProp || panel.component || globalPanelRegistry.get(panel.type);
 
-  // Core Panels and Group Window Panels never allow orientation changes by design.
-  // They are strictly locked to vertical column flexbox layout pointing up.
-  const isOrientationLocked = panel.variant === "core" || panel.variant === "window";
-  const effectiveOrientation = isOrientationLocked ? "col" : (panel.state?.orientation || "col");
+  // Core Panels and Group Window Panels keep locked vertical body semantics by design,
+  // while supporting 4-side tab strip placement (and 4-side handle locations for windows).
+  const isBodyOrientationLocked = panel.variant === "core" || panel.variant === "window";
+  const effectiveOrientation = isBodyOrientationLocked ? "col" : (panel.state?.orientation || "col");
 
-  // If orientation is row, lower header is on the left
-  // If orientation is col, lower header is on the top
-  const tabPosition = isOrientationLocked
-    ? (panel.state?.tabPosition === "bottom" ? "bottom" : "top")
-    : panel.state?.tabPosition || (effectiveOrientation === "row" ? "left" : "top");
+  const tabPosition =
+    panel.state?.tabPosition || (!isBodyOrientationLocked && effectiveOrientation === "row" ? "left" : "top");
 
-  const handleLocation = isOrientationLocked
-    ? (panel.state?.handleLocation === "bottom" ? "bottom" : "top")
-    : panel.state?.handleLocation || "top";
+  const handleLocation = panel.state?.handleLocation || "top";
 
-  const isVerticalTab = !isOrientationLocked && (tabPosition === "left" || tabPosition === "right");
-  const isVerticalHandle = !isOrientationLocked && (handleLocation === "left" || handleLocation === "right");
-  const isSide = !isOrientationLocked && (isVerticalTab || isVerticalHandle || effectiveOrientation === "row");
+  const isVerticalTab = tabPosition === "left" || tabPosition === "right";
+  const isVerticalHandle =
+    panel.variant === "window"
+      ? handleLocation === "left" || handleLocation === "right"
+      : !isBodyOrientationLocked && (handleLocation === "left" || handleLocation === "right");
+  const isSide = isVerticalTab || isVerticalHandle || (!isBodyOrientationLocked && effectiveOrientation === "row");
   const headerLayout = isSide ? "row" : "col";
 
-  const containerFlexDirection: React.CSSProperties["flexDirection"] = isOrientationLocked
-    ? (tabPosition === "bottom" || handleLocation === "bottom" ? "column-reverse" : "column")
-    : tabPosition === "left" || (panel.variant === "window" && handleLocation === "left") || (effectiveOrientation === "row" && tabPosition !== "right" && handleLocation !== "right")
+  const containerFlexDirection: React.CSSProperties["flexDirection"] =
+    tabPosition === "left" || (panel.variant === "window" && handleLocation === "left") || (!isBodyOrientationLocked && effectiveOrientation === "row" && tabPosition !== "right" && handleLocation !== "right")
       ? "row"
       : tabPosition === "right" || (panel.variant === "window" && handleLocation === "right")
         ? "row-reverse"
@@ -202,11 +206,8 @@ function PanelWrapperInner({
           ? "column-reverse"
           : "column";
 
-  const headerBorderClass = isOrientationLocked
-    ? (tabPosition === "bottom" || handleLocation === "bottom"
-        ? "border-t border-neutral-200 dark:border-neutral-800 w-full"
-        : "w-full")
-    : tabPosition === "left" || (panel.variant === "window" && handleLocation === "left") || (effectiveOrientation === "row" && tabPosition !== "right" && handleLocation !== "right")
+  const headerBorderClass =
+    tabPosition === "left" || (panel.variant === "window" && handleLocation === "left") || (!isBodyOrientationLocked && effectiveOrientation === "row" && tabPosition !== "right" && handleLocation !== "right")
       ? "border-r border-neutral-200 dark:border-neutral-800 w-auto"
       : tabPosition === "right" || (panel.variant === "window" && handleLocation === "right")
         ? "border-l border-neutral-200 dark:border-neutral-800 w-auto"
@@ -221,9 +222,11 @@ function PanelWrapperInner({
   const isSeamCluster = Boolean(panel.state?.isSeamCluster);
   const isWindowRole = !isSeamCluster && panel.variant === 'window';
   const isCoreRole = !isAppFrame && !isSeamCluster && panel.variant === 'core';
-  const isCirclePanel = Boolean(panel.state?.shape === 'circle' || panel.state?.isCircle);
-  const keepCustomCircleWhenDocked = isCirclePanel && panel.state?.dockedBehavior === 'keep-custom';
-  const useCustomCircleLayout = isCirclePanel && (isFloatingOffset || keepCustomCircleWhenDocked);
+  const shapeAdapter = globalShapeRegistry.resolve(panel);
+  const useCustomShapeLayout = globalShapeRegistry.shouldUseCustomShapeLayout(panel, isFloatingOffset);
+  const customShapeClip = useCustomShapeLayout
+    ? resolveShapeClipPath(shapeAdapter, { x: 0, y: 0, width: 220, height: 220 }, panel.state?.shapeParams)
+    : undefined;
 
   const isGroupingCategory = useMemo(() => {
     // Window panel role is an explicit grouping container across all modes
@@ -294,6 +297,7 @@ function PanelWrapperInner({
         onUndock={handleUndockClick}
         onToggleFullScreen={onToggleFullScreen}
         onPopout={onPopout}
+        onToggleCollapse={onToggleCollapse}
         toggleCollapse={() =>
           onToggleCollapse && onToggleCollapse(panel.id)
         }
@@ -378,7 +382,7 @@ function PanelWrapperInner({
       );
     }
 
-    if (!useCustomCircleLayout && !isAppFrame && layoutEngine?.renderContainer) {
+    if (!useCustomShapeLayout && !isAppFrame && layoutEngine?.renderContainer) {
       const rendered = layoutEngine.renderContainer({
         containerId: panel.id,
         panel,
@@ -450,6 +454,31 @@ function PanelWrapperInner({
     return bodyElement;
   };
 
+  const isDeepCollapsed = Boolean(panel.isCollapsed && panel.state?.isDeepCollapsed && !isAppFrame);
+  const collapseAxis =
+    (isDeepCollapsed && (panel.state?.deepCollapseAxis as 'horizontal' | 'vertical' | undefined)) ||
+    CollapseManager.resolveCollapseAxis(panel);
+
+  if (isDeepCollapsed) {
+    return (
+      <PanelContext.Provider value={panelContextValue}>
+        <div
+          ref={containerRef}
+          data-panel-id={panel.id}
+          data-awe-collapsed="deep"
+          className="awe-leaf w-full h-full flex overflow-hidden"
+        >
+          {globalCollapseVisualRegistry.render({
+            panel,
+            axis: collapseAxis,
+            isDeep: true,
+            onRestore: () => onToggleCollapse?.(panel.id),
+          })}
+        </div>
+      </PanelContext.Provider>
+    );
+  }
+
   return (
     <PanelContext.Provider value={panelContextValue}>
       <div
@@ -462,6 +491,7 @@ function PanelWrapperInner({
           height: "100%",
           width: "100%",
           overflow: "hidden",
+          clipPath: customShapeClip,
         }}
         onPointerDownCapture={(e) => {
           const target = e.target as HTMLElement;
@@ -497,11 +527,11 @@ function PanelWrapperInner({
             minWidth: 0,
           }}
         >
-          {/* Master Lower Header: Rendered outside grid for standard/window (4-zone), inside Row-0 SeamGrid for core (5-zone) */}
-          {!isCoreRole && !isSeamCluster && (
+          {/* Master Lower Header: Rendered outside grid for standard/window (4-zone), inside Row-0 SeamGrid for core (5-zone), or directly when core is normal-collapsed */}
+          {(!isCoreRole || panel.isCollapsed) && !isSeamCluster && (
             <div
               data-tab-drop-target={!isAppFrame ? panel.id : undefined}
-              className={`flex shrink-0 ${headerBorderClass}`}
+              className={`flex shrink-0 ${panel.isCollapsed ? 'w-full' : headerBorderClass}`}
             >
               <PanelHeaderComponent
                 panel={panel}
@@ -514,6 +544,7 @@ function PanelWrapperInner({
                 onUndock={handleUndockClick}
                 onToggleFullScreen={onToggleFullScreen}
                 onPopout={onPopout}
+                onToggleCollapse={onToggleCollapse}
                 toggleCollapse={() =>
                   onToggleCollapse && onToggleCollapse(panel.id)
                 }
@@ -532,7 +563,6 @@ function PanelWrapperInner({
 
           {/* Internal Panel Frame */}
           {(!panel.isCollapsed ||
-            panel.collapseMode === "icon-only" ||
             panel.collapseMode === "custom") && (
             <div
               style={{

@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { Panel } from './types';
 import { ControlOwnerRole, resolveControlOwner, globalControlRegistry } from './ControlRegistry';
-import { Maximize, ExternalLink, AppWindow, Minimize2, Maximize2, X } from 'lucide-react';
+import { CoreIcon } from './IconRegistry';
 
 export interface PanelControlButtonsProps {
   panel: Panel;
@@ -92,7 +92,7 @@ export const PanelControlButtons: React.FC<PanelControlButtonsProps> = ({
           className="p-1 rounded hover:bg-neutral-300 dark:hover:bg-neutral-700 text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200 transition-colors"
           title={panel.isFullScreen ? 'Restore Window' : 'Toggle Fullscreen'}
         >
-          <Maximize size={11} />
+          <CoreIcon tier="controls" name="fullscreen" size={11} />
         </button>
       )}
 
@@ -104,7 +104,7 @@ export const PanelControlButtons: React.FC<PanelControlButtonsProps> = ({
           className="p-1 rounded hover:bg-neutral-300 dark:hover:bg-neutral-700 text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200 transition-colors"
           title="Pop out to window"
         >
-          <ExternalLink size={11} />
+          <CoreIcon tier="controls" name="popout" size={11} />
         </button>
       )}
 
@@ -116,7 +116,7 @@ export const PanelControlButtons: React.FC<PanelControlButtonsProps> = ({
           className="p-1 rounded hover:bg-neutral-300 dark:hover:bg-neutral-700 text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200 transition-colors"
           title="Undock into floating window"
         >
-          <AppWindow size={11} />
+          <CoreIcon tier="controls" name="undock" size={11} />
         </button>
       )}
 
@@ -128,7 +128,7 @@ export const PanelControlButtons: React.FC<PanelControlButtonsProps> = ({
           className="p-1 rounded hover:bg-neutral-300 dark:hover:bg-neutral-700 text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200 transition-colors"
           title={isCollapsed ? 'Expand' : 'Collapse'}
         >
-          {isCollapsed ? <Maximize2 size={11} /> : <Minimize2 size={11} />}
+          <CoreIcon tier="controls" name={isCollapsed ? 'maximize' : 'minimize'} size={11} />
         </button>
       )}
 
@@ -140,7 +140,7 @@ export const PanelControlButtons: React.FC<PanelControlButtonsProps> = ({
           className="p-1 rounded hover:bg-red-500 hover:text-white text-neutral-500 transition-colors ml-0.5 cursor-pointer"
           title="Close Panel"
         >
-          <X size={11} />
+          <CoreIcon tier="controls" name="close" size={11} />
         </button>
       )}
     </div>

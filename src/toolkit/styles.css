@@ -121,3 +121,54 @@
   -webkit-app-region: no-drag;
   app-region: no-drag;
 }
+
+/* ==========================================================================
+   6. RESILIENT TOUCH MODE HITBOXES (Zero Layout Distortion Hit-Slop)
+   ========================================================================== */
+
+:is([data-awe-touch-mode="true"], [data-awe-simulated-touch="true"]) [data-awe-handle="true"],
+:is([data-awe-touch-mode="true"], [data-awe-simulated-touch="true"]) [data-awe-seam-handle="true"],
+:is([data-awe-touch-mode="true"], [data-awe-simulated-touch="true"]) [data-awe-collapse-rail="true"] {
+  position: relative;
+  touch-action: none;
+}
+
+/* Expand touch hitbox via hit-slop pseudo-element without distorting intrinsic docked cells */
+:is([data-awe-touch-mode="true"], [data-awe-simulated-touch="true"]) [data-awe-handle="true"]::after {
+  content: "";
+  position: absolute;
+  inset: -10px -8px;
+  pointer-events: auto;
+}
+
+:is([data-awe-touch-mode="true"], [data-awe-simulated-touch="true"]) [data-awe-seam-handle="true"]::after {
+  content: "";
+  position: absolute;
+  inset: -14px;
+  pointer-events: auto;
+}
+
+:is([data-awe-touch-mode="true"], [data-awe-simulated-touch="true"]) [data-awe-collapse-rail="true"] {
+  min-width: 28px;
+  min-height: 28px;
+  touch-action: manipulation;
+}
+
+:is([data-awe-touch-mode="true"], [data-awe-simulated-touch="true"]) [data-awe-collapse-rail="true"]::after {
+  content: "";
+  position: absolute;
+  inset: -10px;
+  pointer-events: auto;
+}
+
+:is([data-awe-touch-mode="true"], [data-awe-simulated-touch="true"]) [data-awe-tab-strip-hotspot] [role="tab"] {
+  min-height: 36px;
+  min-width: 36px;
+  touch-action: none;
+}
+
+:is([data-awe-touch-mode="true"], [data-awe-simulated-touch="true"]) .window-control-btn {
+  min-width: 36px;
+  min-height: 36px;
+  touch-action: manipulation;
+}

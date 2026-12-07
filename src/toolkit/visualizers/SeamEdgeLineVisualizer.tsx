@@ -1,10 +1,10 @@
 import React from 'react';
-import { VisualizerRenderProps } from '../../../toolkit/VisualizerOverlayHost';
-import { SeamSpanKind } from '../../../toolkit/engine/types';
-import { globalVisualizerRegistry } from '../../../toolkit/engine/visualizerRegistry';
-import { ContextualTabOverlay } from '../../visualizers/ContextualTabOverlay';
+import type { VisualizerRenderProps } from '../VisualizerOverlayHost';
+import type { SeamSpanKind } from '../engine/types';
+import { globalVisualizerRegistry } from '../engine/visualizerRegistry';
+import { ContextualTabIndicator } from './ContextualTabIndicator';
 
-export const SEAM_EDGE_LINE_VISUALIZER_ID = 'awe.viz.edge-line-exp';
+export const SEAM_EDGE_LINE_VISUALIZER_ID = 'awe.viz.edge-line';
 
 const LINE_COLORS: Record<SeamSpanKind, string> = {
   full: '#38bdf8',
@@ -14,7 +14,7 @@ const LINE_COLORS: Record<SeamSpanKind, string> = {
 };
 
 /**
- * SeamEdgeLineVisualizer (@experimental — incubated in Labs)
+ * SeamEdgeLineVisualizer (Toolkit Core Built-in)
  * Silent in open space (`activeZone === null`). When hovering a 1P / 2P / 3P+ / FULL seam,
  * renders a single edge line whose length smoothly expands or shrinks to match the active span.
  */
@@ -24,7 +24,7 @@ export const SeamEdgeLineVisualizer: React.FC<VisualizerRenderProps> = ({
   dropPolicy,
 }) => {
   if (contextualTabTarget) {
-    return <ContextualTabOverlay target={contextualTabTarget} />;
+    return <ContextualTabIndicator target={contextualTabTarget} />;
   }
   if (!activeZone) return null;
 
@@ -38,7 +38,6 @@ export const SeamEdgeLineVisualizer: React.FC<VisualizerRenderProps> = ({
   const lineWidth = isHoriz ? length : 4;
   const lineHeight = isHoriz ? 4 : length;
 
-  // Offset pill cleanly inward from boundary/seam axis
   const isLowSide = activeZone.side === 'top' || activeZone.side === 'left';
   const midCross = activeZone.spanStart + length / 2;
   const pillLeft = isHoriz
@@ -55,8 +54,7 @@ export const SeamEdgeLineVisualizer: React.FC<VisualizerRenderProps> = ({
       : `${activeZone.spanCount}P`;
 
   return (
-    <div data-visualizer="seam-edge-line-exp" className="fixed inset-0 pointer-events-none">
-      {/* Expanding / Shrinking Single Edge Line */}
+    <div data-visualizer="seam-edge-line" className="fixed inset-0 pointer-events-none">
       <div
         style={{
           position: 'fixed',
@@ -71,7 +69,6 @@ export const SeamEdgeLineVisualizer: React.FC<VisualizerRenderProps> = ({
             'left 120ms cubic-bezier(0.16, 1, 0.3, 1), top 120ms cubic-bezier(0.16, 1, 0.3, 1), width 120ms cubic-bezier(0.16, 1, 0.3, 1), height 120ms cubic-bezier(0.16, 1, 0.3, 1), background-color 90ms ease',
         }}
       >
-        {/* Start end-cap tick */}
         <span
           style={{
             position: 'absolute',
@@ -83,7 +80,6 @@ export const SeamEdgeLineVisualizer: React.FC<VisualizerRenderProps> = ({
             borderRadius: '1px',
           }}
         />
-        {/* End end-cap tick */}
         <span
           style={{
             position: 'absolute',
@@ -99,7 +95,6 @@ export const SeamEdgeLineVisualizer: React.FC<VisualizerRenderProps> = ({
         />
       </div>
 
-      {/* Compact span indicator pill */}
       <div
         style={{
           position: 'fixed',
@@ -122,13 +117,13 @@ export const SeamEdgeLineVisualizer: React.FC<VisualizerRenderProps> = ({
   );
 };
 
-export function registerSeamEdgeLineExperiment(activate = false): void {
+export function registerCoreEdgeLineVisualizer(activate = false): void {
   if (!globalVisualizerRegistry.get(SEAM_EDGE_LINE_VISUALIZER_ID)) {
     globalVisualizerRegistry.register(
       {
         id: SEAM_EDGE_LINE_VISUALIZER_ID,
-        name: 'Edge Line [EXP]',
-        description: 'Minimal single expanding/shrinking edge indicator (silent in open space)',
+        name: 'Edge Line',
+        description: 'Minimal single expanding/shrinking seam edge indicator (silent in open space)',
         priority: 20,
         renderer: SeamEdgeLineVisualizer,
       },

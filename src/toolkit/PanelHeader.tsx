@@ -1,6 +1,6 @@
 import React, { useState, useRef } from "react";
 import { Panel } from "./types";
-import { X } from "lucide-react";
+import { CoreIcon } from "./IconRegistry";
 import { TabManager, TabItem } from "./TabManager";
 import { PanelDragEvent, getTouchSlop, hasExceededTouchSlop, isPrimaryPointer } from "./touchSlop";
 
@@ -163,7 +163,7 @@ export const PanelHeader: React.FC<PanelHeaderProps> = ({
             }`}
             title="Close tab"
           >
-            <X size={10} />
+            <CoreIcon tier="controls" name="close" size={10} />
           </button>
         )}
       </div>
@@ -404,7 +404,7 @@ export const PanelHeader: React.FC<PanelHeaderProps> = ({
                 }`}
                 title={`Close ${tab.title}`}
               >
-                <X size={10} />
+                <CoreIcon tier="controls" name="close" size={10} />
               </button>
             )}
           </div>

@@ -42,6 +42,18 @@ export interface SeamTrack {
   readonly fixedPx: number | null;
   /** Minimum pixel size enforced during Divider Pushing (minSize cascade). */
   readonly minPx?: number;
+  /** True for intrinsic/discrete docked Standard panels whose track does not flex-stretch. */
+  readonly lockedIntrinsic?: boolean;
+  /** Discrete snapped track sizes (e.g. [46, 80] for 1-col / 2-col toolbars). */
+  readonly discreteSizes?: readonly number[];
+  readonly activeDiscreteIdx?: number;
+  /** Panel ID that owns this intrinsic or collapsed track. */
+  readonly ownerPanelId?: string;
+  /** Deep Collapse state (docked track folded to slim rail, siblings absorb freed flex space). */
+  readonly collapsed?: boolean;
+  readonly collapsedByPanelId?: string;
+  readonly restoredWeight?: number;
+  readonly restoredFixedPx?: number | null;
 }
 
 export interface SeamCell {
@@ -179,6 +191,8 @@ export interface SeamDropPolicy {
   readonly tabStackTrigger: 'header-strip' | 'center-body' | 'both' | 'disabled';
   readonly minHeightThreshold: number;
   readonly allowFlaggedZones: boolean;
+  /** Whether a Core panel can dock inward into another Core panel's body (default: false — splits parent container instead). */
+  readonly allowCoreInCore?: boolean;
   readonly profileId?: string;
   readonly allowFloatingClusters?: boolean;
   readonly disabledRuleIds?: readonly string[];
@@ -190,6 +204,7 @@ export const DEFAULT_SEAM_DROP_POLICY: SeamDropPolicy = {
   tabStackTrigger: 'header-strip',
   minHeightThreshold: 64,
   allowFlaggedZones: false,
+  allowCoreInCore: false,
   profileId: 'seam-mosaic',
   allowFloatingClusters: true,
   disabledRuleIds: [],
@@ -305,4 +320,53 @@ export interface SeamWorkspaceDocument {
   readonly theme?: 'light' | 'dark';
   readonly panels: readonly CorePanelDescriptor[];
   readonly seamGrids: Readonly<Record<string, SeamGrid>>;
+}
+
+export interface PanelSizingSpec {
+  /** Core: customizable min (null = opt-out). Standard: exact intrinsic min width. */
+  readonly minWidth?: number | null;
+  readonly minHeight?: number | null;
+  readonly maxWidth?: number | null;
+  readonly maxHeight?: number | null;
+  /** Discrete intrinsic widths (e.g. Photoshop Tools: [46, 80] for 1-col / 2-col). */
+  readonly discreteWidths?: readonly number[];
+  readonly discreteHeights?: readonly number[];
+  readonly defaultFloatingSize?: { readonly width: number; readonly height: number };
+  /** Standard defaults to 'intrinsic' when docked; Core defaults to 'flex'; Window defaults to 'hybrid'. */
+  readonly dockedSizing?: 'intrinsic' | 'flex' | 'hybrid';
+}
+
+export interface PanelShapeSpec {
+  readonly id: string;
+  readonly dockedBehavior?: 'revert-to-variant' | 'preserve-shape';
+  readonly params?: Readonly<Record<string, unknown>>;
+}
+
+export interface PanelCollapseSpec {
+  readonly defaultMode?: CorePanelDescriptor['collapseMode'];
+  readonly deepCollapse?: boolean;
+  readonly tabStackMode?: 'keep-strip' | 'collapse-all';
+}
+
+export interface CorePanelBlueprint {
+  readonly type: string;
+  readonly title: string;
+  readonly description?: string;
+  readonly icon?: string;
+  readonly variant: PanelVariant;
+  readonly headerVariant?: HeaderVariant;
+  readonly source?: 'developer' | 'user' | 'system' | (string & {});
+  readonly tags?: string[];
+  readonly isUserEditable?: boolean;
+  readonly sizing?: PanelSizingSpec;
+  readonly shape?: PanelShapeSpec;
+  readonly collapse?: PanelCollapseSpec;
+  readonly tabs?: { readonly defaultPosition?: 'top' | 'bottom' | 'left' | 'right' };
+  readonly handle?: {
+    readonly defaultLocation?: 'top' | 'bottom' | 'left' | 'right';
+    readonly gripType?: string;
+  };
+  readonly controls?: readonly ('fullscreen' | 'popout' | 'undock' | 'dock' | 'collapse' | 'close')[] | null;
+  readonly defaultState?: Readonly<Record<string, any>>;
+  readonly metadata?: Readonly<Record<string, any>>;
 }

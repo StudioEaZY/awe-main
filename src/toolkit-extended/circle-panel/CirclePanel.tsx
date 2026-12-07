@@ -7,6 +7,9 @@ import { LinearToolbarBody } from './LinearToolbarBody';
 import { clampDiameter } from './circleMath';
 import { useLiveContainerSize } from './useLiveContainerSize';
 import { getHostDragRegionAttributes } from '../../toolkit/platform';
+import { registerCircleShapeAdapter } from './circleShapeAdapter';
+
+registerCircleShapeAdapter();
 
 /**
  * CirclePanel (Toolkit Extended)

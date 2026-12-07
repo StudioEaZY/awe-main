@@ -32,8 +32,8 @@ Panels assume one of four explicit architectural roles:
 ## 🧭 Architectural Tiers
 
 1. **Headless Engine (\`/src/toolkit/engine/\`)**: Pure TypeScript \`LayoutEngineAdapter\` contract (\`layoutEngineAdapter.ts\`), non-guillotine 2D SeamGrid math (\`seamGrid.ts\`), composable rules & 5 spatial profiles (\`seamRules.ts\`, \`seamProfiles.ts\`), drop zone solver (\`seamZoneEngine.ts\`), Single-JSON \`v2\` serialization (\`seamSerialization.ts\`), mount-once slot coordinator (\`ViewLifetimeManager\`), and \`VisualizerRegistry\`. Zero React or Zustand imports.
-2. **Toolkit Core (\`/src/toolkit/\`)**: Engine-agnostic React shell (\`WorkspaceLayout\`, \`PersistentViewHost\`, \`PanelWrapper\`, \`FloatingWindow\`, \`EaZYZoning\`) plus tree-shakeable opt-in \`createSeamLayoutEngine\` (\`seamEngineAdapter.tsx\`).
-3. **Toolkit Extended (\`/src/toolkit-extended/\`)**: Production shells and chrome (\`AppFrame\`, standalone \`engines/classicIdeEngine.tsx\`, pluggable \`visualizers/\`, headers, context menus).
+2. **Toolkit Core (\`/src/toolkit/\`)**: Engine-agnostic React shell (\`WorkspaceLayout\`, \`PersistentViewHost\`, \`PanelWrapper\`, \`FloatingWindow\`), \`definePanel()\`, \`ShapeRegistry\`, \`CollapseManager\`, \`IconRegistry\`, DPI normalization (\`dpi.ts\`), plus tree-shakeable opt-in \`createSeamLayoutEngine\` (\`seamEngineAdapter.tsx\`).
+3. **Toolkit Extended (\`/src/toolkit-extended/\`)**: Production shells, \`createStandardWorkspace\`, standalone \`engines/classicIdeEngine.tsx\` and \`engines/tabbedStackEngine.tsx\`, \`WorkspaceHistoryAdapter\`, \`awe-modules/\` loader, headers, and dev-gated context menus.
 4. **Demos Layer (\`/src/demos/\`)**: Concrete application implementations injecting the chosen \`LayoutEngineAdapter\` at the call site.
     `
   },
@@ -1143,6 +1143,37 @@ globalTransactionHistoryStore.push({
 - **Strict Command Isolation**: Toolkit Extended (\`defaultCommands.ts\`) contains strictly native layout and windowing commands (\`WORKSPACE_COMMANDS\`, \`PANEL_CONTROL_COMMANDS\`, \`SEPARATOR_COMMANDS\`) under the \`awe.*\` namespace. Domain drawing and raster/vector tools live strictly in the Demos layer (\`src/demos/commands/\`) under the \`demo.*\` namespace.
 - **Pure Reflection in Registry Manager**: \`RegistryManagerPanel\` displays only what is currently registered in \`globalCommandRegistry\` with zero automatic registration on mount. It provides an explicit "Load Default Preset Tools" button for user-driven registration.
 - **Direct Adapter Injection**: \`AppFrame\` accepts \`historyAdapter\` and \`clipboardAdapter\` props, routing \`Ctrl+Z\`, \`Ctrl+Shift+Z\`, and clipboard shortcuts directly to the provided host engine without registry overhead or dummy commands.
+    `
+  },
+  {
+    id: 'v2-architecture',
+    slug: 'v2-architecture',
+    title: 'v2 Architecture, Sizing Laws & Undo/Redo',
+    category: 'Core Architecture',
+    description: 'Zero-Cost Opt-Out 3-layer stack, definePanel(), role-accurate docked sizing, splines, deep collapse, and Extended workspace history.',
+    content: `
+# AWE v2 Architecture & Customization
+
+## 1. Three-Layer Zero-Cost Stack
+- **Layer 0 (Toolkit Core)**: Pure \`SeamGrid\` math, \`LayoutEngineAdapter\`, \`SeamEdgeLineVisualizer\`, \`definePanel()\`, tiered \`IconRegistry\` (zero Lucide imports), \`ShapeRegistry\` + \`splineMath\`, \`CollapseManager\`, and DPI normalization (\`dpi.ts\`).
+- **Layer 1 (Toolkit Extended)**: Opt-in chrome, \`createClassicIdeLayoutEngine\`, \`createTabbedStackEngine\`, \`DEFAULT_ICON_PACK\`, \`WorkspaceHistoryAdapter\` / \`useWorkspaceHistory\` / \`usePanelBodyHistory\`, \`loadAweModules\`, and \`devMode\`-gated right-click context menus.
+- **Layer 2 (\`createStandardWorkspace\`)**: Preset factory configuring engine, \`controls: null | ControlButtonId[]\`, bounded history, tabs/floating/popout/deepCollapse flags, and optional \`awe-modules/\` loading.
+
+## 2. Role-Accurate Docked Sizing Laws & Protection
+- **Docked \`Standard\`**: Intrinsic or discrete sizing (\`fixedPx\`, e.g. \`[46, 80]\`) with zero forced \`80px\` minimum. Flexible \`Standard\` panels docked inward into \`Core\` open at \`>= 44%\` weight (\`140px\` min col / \`100px\` min row). Floating \`Standard\` remains freely resizable.
+- **Docked \`Core\`**: Flexible fill with custom \`minPx\` (supports \`0\` opt-out). Inward \`Core\`-inside-\`Core\` docking is blocked by default (\`allowCoreInCore = false\`) so \`Core\` panels split parent containers instead of stacking nested \`CORE\` headers; \`Standard\` and \`Window\` panels still dock inward into \`Core\`.
+- **Docked \`Window\`**: Hybrid solver (\`computeWindowMinSize\` + \`syncSharedIntrinsicTracks\`): \`standard\` children hold intrinsic widths and expose empty body canvas when resized larger; mixing \`core\` with \`standard\` unlocks shared columns/rows so \`core\` fills remaining flex space without voids.
+- **Protected \`app-frame\`**: \`variant === 'app-frame'\` and \`type === 'app-frame'\` reject collapse, deep-collapse, close, float/undock, fullscreen, popout, and drag actions unless \`state.allowAppFrameActions = true\`.
+
+## 3. Arbitrary Shapes, 4-Side Tabs & Topology-Aware Deep Collapse
+- \`ShapeRegistry\` + \`splineMath\` handle Catmull-Rom splines, polygons, SVG paths, and point hit-testing with zero hardcoded \`isCircle\` checks.
+- Canonical panel templates (\`PanelTemplates.ts\`: \`defineCorePanel\`, \`defineStandardRailPanel\`, \`defineStandardStripPanel\`, \`defineWindowPanel\`, \`defineShapedPanel\`) and \`StandardPanelShell\` keep panel authoring uniform.
+- All variants support 4-side \`tabPosition\` (\`top | bottom | left | right\`); \`window\` containers support 4-side \`handleLocation\`.
+- Normal Collapse (\`Alt+Z\` / Double-Click handle) collapses to header/tab-strip; Deep Collapse (\`Alt+Shift+Z\` / \`Shift+Double-Click\` handle / Context Menu) resolves topology-aware axes (\`resolveCollapseAxis(panel, hostGrid)\` folds split columns horizontally so sibling cells are never crushed) down to a \`16px\` \`dots-2x-inf\` rail and returns freed flex space to sibling tracks.
+
+## 4. Unified Interleaved Document + Layout Undo/Redo
+- \`WorkspaceHistoryAdapter\` filters \`zIndex\` focus updates, coalesces drag/resize gestures into single transactions, restores panels + \`containerLayouts\` without unmounting \`PersistentViewHost\`, and supports \`usePanelBodyHistory\` for body-level customizations.
+- Pipe any host document undo stack via \`useWorkspaceHistory({ documentAdapter })\` + \`<HistoryBoundaryToast />\` (\`InterleavedHistoryCoordinator\`): trailing layout undos run immediately, Layout→Document crossings warn once with a 15s session (redo streams straight through), and buried Document→Layout boundaries let users press \`↑\`/\`↓\` (or click) to enter layout undo or \`Ctrl+Z\` to continue document undo. Rebind defaults via \`undoShortcut\` / \`redoShortcut\` or \`globalCommandRegistry.assignShortcut\`.
     `
   }
 ];

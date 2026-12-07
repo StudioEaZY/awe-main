@@ -14,7 +14,7 @@ export interface ContextMenuActions {
   isPopout?: boolean;
   onToggleFullScreen?: (id: string) => void;
   onPopout?: (id: string, width?: number, height?: number) => void;
-  onToggleCollapse?: (id: string) => void;
+  onToggleCollapse?: (id: string, opts?: { deep?: boolean }) => void;
   onClose?: (id: string) => void;
   onUpdatePanel?: (id: string, updates: Partial<Panel>) => void;
   onCreatePanel?: (config: Partial<Panel> & { title: string; type: string }) => Panel | void;
@@ -102,6 +102,8 @@ export interface PanelContextMenuProps {
  * Optional customization options passed to the usePanelContextMenu hook.
  */
 export interface UsePanelContextMenuOptions {
+  /** Gates the built-in context menu stop-gap behind Dev Mode (zero DOM & listeners in production). */
+  devMode?: boolean;
   submenuGripType?: PanelGripType;
   defaultTearOffVariant?: 'standard' | 'core';
   defaultTearOffHeaderVariant?: HeaderVariant;

@@ -745,5 +745,12 @@ export class CommandRegistry {
   }
 }
 
+export function isProtectedAppFramePanel(
+  panel?: { variant?: string; type?: string; state?: Record<string, any> } | null
+): boolean {
+  if (!panel) return false;
+  return (panel.variant === 'app-frame' || panel.type === 'app-frame') && !panel.state?.allowAppFrameActions;
+}
+
 export const globalCommandRegistry = new CommandRegistry();
 export default globalCommandRegistry;

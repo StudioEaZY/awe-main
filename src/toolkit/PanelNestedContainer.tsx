@@ -22,7 +22,7 @@ export interface PanelNestedContainerProps {
   onClose: (id: string) => void;
   onUndock: (id: string, clientX?: number, clientY?: number, width?: number, height?: number) => void;
   onToggleFullScreen?: (id: string) => void;
-  onToggleCollapse?: (id: string) => void;
+  onToggleCollapse?: (id: string, opts?: { deep?: boolean }) => void;
   onPopout?: (id: string, width?: number, height?: number) => void;
   onDragStart?: (e: PanelDragEvent, panel: Panel) => void;
   onDoubleClick?: (e: PanelDragEvent) => void;

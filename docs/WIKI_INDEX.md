@@ -3,6 +3,8 @@
 Welcome to the Adaptive Workspace Engine developer documentation. Here you are provided with architectural guides and reference specifications meant for advanced layout orchestration and simulation.
 
 ## Core Architectures
+- [**AWE v2 Architecture, Sizing Laws & Customization**](./V2_ARCHITECTURE_AND_CUSTOMIZATION.md) — 3-layer zero-cost opt-out model, `definePanel()`, role-accurate docked sizing, DPI scaling, tiered icons, `awe-modules/`, arbitrary splines, deep collapse, and Extended undo/redo.
+- [**Overreach & Scope Tracker**](./OVERREACH_TRACKER.md) — Logged temporary overreach items and graduation gates keeping Baremetal Core clean.
 - [**Panel Anatomy, Primitives & Tab Strip**](./PANEL_ANATOMY_AND_TABS.md) — 5 decoupled building blocks, Header/Tab reservation, PanelTabStrip, and GripRegistry.
 - [**Component Injection & Slot Model**](./COMPONENT_INJECTION.md) — 3 content pathways, priority cascade, and direct JSX nesting.
 - [**The Docking Engine**](./DOCKING_ENGINE.md) — D&D mechanics, coordinate mapping, and drop zone behavior.

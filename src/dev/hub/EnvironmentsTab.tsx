@@ -7,16 +7,12 @@ import {
   Sparkles
 } from 'lucide-react';
 import { globalSystemRegistry, PanelSystemMode, SYSTEM_DEFINITIONS } from '../../toolkit-extended/labs/system-switcher';
-import { globalZoningRegistry } from '../../toolkit-extended/zoning';
 import { useAweAnimations, AnimationSpeed, AnimationEasing } from '../../toolkit-extended/animations';
 import {
   DEFAULT_VISUALIZER_IDS,
   registerDefaultVisualizers,
 } from '../../toolkit-extended/visualizers';
-import {
-  SEAM_EDGE_LINE_VISUALIZER_ID,
-  registerSeamEdgeLineExperiment,
-} from '../../toolkit-extended/labs/experiments';
+import { SEAM_EDGE_LINE_VISUALIZER_ID } from '../../toolkit/visualizers/SeamEdgeLineVisualizer';
 import { globalVisualizerRegistry } from '../../toolkit/engine/visualizerRegistry';
 import { DEFAULT_SEAM_DROP_POLICY, SeamDropPolicy } from '../../toolkit/engine/types';
 import {
@@ -46,15 +42,13 @@ export default function EnvironmentsTab({
   const [systemMode, setSystemMode] = useState<PanelSystemMode>(() => globalSystemRegistry.getMode());
   const [platformMode, setPlatformMode] = useState<PlatformType>(() => globalPlatformRegistry.getMode());
   const [platformConfig, setPlatformConfig] = useState<PlatformConfig>(() => globalPlatformRegistry.getConfig());
-  const [selectedZoningCat, setSelectedZoningCat] = useState<'all' | 'core' | 'operational' | 'template'>('all');
   const [activeVisualizerIds, setActiveVisualizerIds] = useState<readonly string[]>(() => {
     registerDefaultVisualizers();
-    registerSeamEdgeLineExperiment(false);
     return globalVisualizerRegistry.getActiveIds();
   });
   const [allowLowH, setAllowLowH] = useState<boolean>(DEFAULT_SEAM_DROP_POLICY.allowFlaggedZones);
   const [activeProfileId, setActiveProfileId] = useState<string>(SEAM_PROFILE_IDS.SEAM_MOSAIC);
-  const [activeEngineKind, setActiveEngineKind] = useState<'seam-grid' | 'classic-ide'>('seam-grid');
+  const [activeEngineKind, setActiveEngineKind] = useState<'seam-grid' | 'classic-ide' | 'tabbed-stack'>('seam-grid');
   const seamProfiles = useMemo(() => getGlobalSeamProfileRegistry().getAll(), []);
   const animations = useAweAnimations();
 
@@ -78,10 +72,11 @@ export default function EnvironmentsTab({
       const detail = (ev as CustomEvent<{ profileId?: string; engineId?: string }>).detail;
       if (detail?.profileId) setActiveProfileId(detail.profileId);
       if (detail?.engineId === 'awe.engine.classic-ide') setActiveEngineKind('classic-ide');
+      else if (detail?.engineId === 'awe.engine.tabbed-stack') setActiveEngineKind('tabbed-stack');
       else if (detail?.engineId) setActiveEngineKind('seam-grid');
     };
     const onEngineChanged = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ engine?: 'seam-grid' | 'classic-ide'; profileId?: string }>).detail;
+      const detail = (ev as CustomEvent<{ engine?: 'seam-grid' | 'classic-ide' | 'tabbed-stack'; profileId?: string }>).detail;
       if (detail?.engine) setActiveEngineKind(detail.engine);
       if (detail?.profileId) setActiveProfileId(detail.profileId);
     };
@@ -107,7 +102,6 @@ export default function EnvironmentsTab({
 
   const handleSelectVisualizer = (mode: 'bands' | 'edge-line' | 'compass' | 'flex') => {
     registerDefaultVisualizers();
-    registerSeamEdgeLineExperiment(false);
     if (mode === 'bands') {
       globalVisualizerRegistry.setActiveIds([DEFAULT_VISUALIZER_IDS.SEAM_BANDS]);
     } else if (mode === 'compass') {
@@ -123,9 +117,8 @@ export default function EnvironmentsTab({
     }
   };
 
-  const handleSelectSeamProfile = (profileId: string, preferredVisualizerId?: string) => {
+  const handleSelectSeamProfile = (profileId: string) => {
     registerDefaultVisualizers();
-    registerSeamEdgeLineExperiment(false);
     setActiveEngineKind('seam-grid');
     setActiveProfileId(profileId);
     window.dispatchEvent(
@@ -133,7 +126,6 @@ export default function EnvironmentsTab({
         detail: {
           engine: 'seam-grid',
           profileId,
-          preferredVisualizerId,
         },
       })
     );
@@ -142,9 +134,6 @@ export default function EnvironmentsTab({
         detail: { profileId },
       })
     );
-    if (preferredVisualizerId) {
-      globalVisualizerRegistry.setActiveIds([preferredVisualizerId]);
-    }
   };
 
   const handleSelectClassicIdeEngine = () => {
@@ -155,7 +144,19 @@ export default function EnvironmentsTab({
       new CustomEvent('awe:layout-engine-switch', {
         detail: {
           engine: 'classic-ide',
-          preferredVisualizerId: DEFAULT_VISUALIZER_IDS.COMPASS_DOCK,
+        },
+      })
+    );
+  };
+
+  const handleSelectTabbedStackEngine = () => {
+    registerDefaultVisualizers();
+    setActiveEngineKind('tabbed-stack');
+    setActiveProfileId('tabbed-stack');
+    window.dispatchEvent(
+      new CustomEvent('awe:layout-engine-switch', {
+        detail: {
+          engine: 'tabbed-stack',
         },
       })
     );
@@ -163,7 +164,6 @@ export default function EnvironmentsTab({
 
   const handleToggleXRay = () => {
     registerDefaultVisualizers();
-    registerSeamEdgeLineExperiment(false);
     if (isXRayActive) {
       globalVisualizerRegistry.setActiveIds([SEAM_EDGE_LINE_VISUALIZER_ID]);
     } else {
@@ -196,18 +196,6 @@ export default function EnvironmentsTab({
       setPlatformMode(mode);
     });
   }, []);
-
-  const filteredZoning = useMemo(() => {
-    const all = globalZoningRegistry.getAll();
-    return all.filter((zone) => {
-      const matchesCat = selectedZoningCat === 'all' || zone.category === selectedZoningCat;
-      const matchesQuery = !searchQuery ||
-        zone.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        zone.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        zone.metadata?.tags?.some((t) => t.toLowerCase().includes(searchQuery.toLowerCase()));
-      return matchesCat && matchesQuery;
-    });
-  }, [selectedZoningCat, searchQuery]);
 
   return (
     <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
@@ -443,7 +431,7 @@ export default function EnvironmentsTab({
               <button
                 key={prof.id}
                 type="button"
-                onClick={() => handleSelectSeamProfile(prof.id, prof.preferredVisualizerId)}
+                onClick={() => handleSelectSeamProfile(prof.id)}
                 className={`p-2.5 rounded-lg border text-left transition-all ${
                   isSelected
                     ? 'border-sky-500 bg-sky-950/35 ring-1 ring-sky-500 text-white'
@@ -480,6 +468,26 @@ export default function EnvironmentsTab({
               Zero-SeamGrid LayoutEngineAdapter proving 100% tree-shakeable custom engine swapping.
             </div>
           </button>
+
+          <button
+            type="button"
+            onClick={handleSelectTabbedStackEngine}
+            className={`p-2.5 rounded-lg border text-left transition-all ${
+              activeEngineKind === 'tabbed-stack'
+                ? 'border-purple-500 bg-purple-950/35 ring-1 ring-purple-500 text-white'
+                : 'border-neutral-800 bg-neutral-900/50 hover:border-neutral-700 text-neutral-300'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-1 mb-0.5">
+              <span className="text-xs font-bold truncate">TabbedStack (SeamGrid Deck)</span>
+              <span className="text-[9px] font-mono px-1 rounded bg-purple-500/15 text-purple-300 border border-purple-500/30 shrink-0">
+                STACK ENGINE
+              </span>
+            </div>
+            <div className="text-[10px] text-neutral-400 line-clamp-2">
+              Tab-first single-deck LayoutEngineAdapter backed by SeamGrid primitives.
+            </div>
+          </button>
         </div>
 
         {/* 2. Visualizer Override & Composable Rule Toggles */}
@@ -488,7 +496,7 @@ export default function EnvironmentsTab({
             <div className="text-[11px] font-medium text-neutral-400 flex items-center justify-between">
               <span>Visualizer Override</span>
               <span className="text-[10px] font-mono text-sky-400">
-                {isXRayActive ? 'Edge Line + X-Ray' : isEdgeLineActive ? 'Edge Line [EXP]' : isCompassActive ? 'Compass' : isFlexActive ? 'Flex Split' : 'Seam Bands'}
+                {isXRayActive ? 'Edge Line + X-Ray' : isEdgeLineActive ? 'Edge Line' : isCompassActive ? 'Compass' : isFlexActive ? 'Flex Split' : 'Seam Bands'}
               </span>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
@@ -534,7 +542,7 @@ export default function EnvironmentsTab({
                     : 'border-neutral-800 bg-neutral-900 text-neutral-400 hover:border-neutral-700'
                 }`}
               >
-                <div className="text-[11px] font-bold truncate">Edge [EXP]</div>
+                <div className="text-[11px] font-bold truncate">Edge Line</div>
               </button>
             </div>
           </div>
@@ -645,73 +653,30 @@ export default function EnvironmentsTab({
         </div>
       </div>
 
-      {/* SECTION 6: Zoning Architecture Registry */}
+      {/* SECTION 6: Shipped Engine Architecture */}
       <div className="space-y-2.5 pt-4 border-t border-neutral-800">
         <div className="flex items-center justify-between text-xs">
           <span className="font-bold text-neutral-200 uppercase tracking-wide flex items-center gap-1.5">
             <Layers size={14} className="text-sky-400" />
-            <span>Zoning Architecture Registry ({globalZoningRegistry.getAll().length})</span>
+            <span>Shipped Engine Architecture (3 Adapters)</span>
           </span>
-
-          {/* Filter Pills */}
-          <div className="flex items-center gap-1 text-[11px]">
-            {(['all', 'core', 'operational', 'template'] as const).map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setSelectedZoningCat(cat)}
-                className={`px-2 py-0.5 rounded capitalize transition-colors ${
-                  selectedZoningCat === cat
-                    ? 'bg-sky-600 text-white font-semibold'
-                    : 'text-neutral-400 hover:bg-neutral-800'
-                }`}
-              >
-                {cat}
-              </button>
-            ))}
-          </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-          {filteredZoning.map((zone) => (
-            <div
-              key={zone.id}
-              className="p-3 rounded-lg border border-neutral-800 bg-neutral-900/40 flex flex-col justify-between"
-            >
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          {[
+            { id: 'awe.engine.seam-grid', tier: 'CORE DEFAULT', name: 'SeamGrid (2D Track-Grid)', desc: 'Non-guillotine 2D track-grid supporting 5 composable SeamBehaviorProfiles, inward Core docking, and SeamClusters.' },
+            { id: 'awe.engine.classic-ide', tier: 'EXTENDED STANDALONE', name: 'Classic IDE (4-Zone Rails)', desc: 'Zero-SeamGrid standalone LayoutEngineAdapter proving 100% bundle tree-shaking.' },
+            { id: 'awe.engine.tabbed-stack', tier: 'EXTENDED SEAMGRID', name: 'TabbedStack Deck', desc: 'Tab-first single-deck LayoutEngineAdapter backed by SeamGrid primitives.' },
+          ].map((eng) => (
+            <div key={eng.id} className="p-3 rounded-lg border border-neutral-800 bg-neutral-900/40 flex flex-col justify-between">
               <div>
-                <div className="flex items-center justify-between gap-1 mb-1">
-                  <span className={`text-[9px] font-mono font-bold uppercase px-1.5 py-0.2 rounded ${
-                    zone.category === 'core'
-                      ? 'bg-amber-950/60 text-amber-300 border border-amber-800/60'
-                      : zone.category === 'operational'
-                      ? 'bg-sky-950/60 text-sky-300 border border-sky-800/60'
-                      : 'bg-emerald-950/60 text-emerald-300 border border-emerald-800/60'
-                  }`}>
-                    {zone.category} {zone.isDefault ? '• DEFAULT' : ''}
-                  </span>
-                  <span className="text-[10px] font-mono text-neutral-500">
-                    v{zone.metadata?.version || '1.0'}
-                  </span>
-                </div>
-
-                <h5 className="text-xs font-bold text-neutral-200 mb-0.5">
-                  {zone.name}
-                </h5>
-                <p className="text-[11px] text-neutral-400 line-clamp-2 mb-2">
-                  {zone.description}
-                </p>
+                <span className="text-[9px] font-mono font-bold uppercase px-1.5 py-0.2 rounded bg-sky-950/60 text-sky-300 border border-sky-800/60 inline-block mb-1">
+                  {eng.tier}
+                </span>
+                <h5 className="text-xs font-bold text-neutral-200 mb-0.5">{eng.name}</h5>
+                <p className="text-[11px] text-neutral-400">{eng.desc}</p>
               </div>
-
-              <div className="flex flex-wrap gap-1 pt-1.5 border-t border-neutral-800/80">
-                {zone.metadata?.tags?.map((tag) => (
-                  <span
-                    key={tag}
-                    className="text-[9px] font-mono px-1 py-0.2 rounded bg-neutral-950 text-neutral-400"
-                  >
-                    #{tag}
-                  </span>
-                ))}
-              </div>
+              <div className="text-[9px] font-mono text-neutral-500 pt-2 mt-2 border-t border-neutral-800/80">{eng.id}</div>
             </div>
           ))}
         </div>

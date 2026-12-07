@@ -27,8 +27,10 @@ import {
 } from './DockCancellation';
 import { TabManager, TabItem } from './TabManager';
 import { WorkspacePersistenceAdapter, WorkspaceLayoutSnapshot } from './persistence';
+import { globalPanelRegistry } from './PanelRegistry';
 import { getGlobalPopoutChannel, CrossWindowEvent } from './popoutChannel';
 import { CollapseManager } from './CollapseManager';
+import { isProtectedAppFramePanel } from './CommandRegistry';
 
 export interface WorkspaceSplitDefaults {
   leftWidth?: number;
@@ -170,6 +172,15 @@ export function useWorkspaceState({
       dropPolicyRef.current = nextPolicy;
       const nextProf = layoutEngine.getActiveProfileId?.() ?? 'seam-mosaic';
       setActiveProfileId(nextProf);
+      const preferredVizIds =
+        layoutEngine.getPreferredVisualizerIds?.(nextProf) ??
+        layoutEngine.defaultVisualizerIds;
+      if (preferredVizIds && preferredVizIds.length > 0) {
+        const registered = preferredVizIds.filter((id) => Boolean(globalVisualizerRegistry.get(id)));
+        if (registered.length > 0) {
+          globalVisualizerRegistry.setActiveIds(registered);
+        }
+      }
       setActiveSeamZone(null);
       setComputedSeamZones([]);
       setHoveredPanelTarget(null);
@@ -893,6 +904,7 @@ export function useWorkspaceState({
 
   // Drag and drop Coordinations with Android Touch Slop recognition and First-Class Cancellation
   const handlePanelDragStart = (e: PanelDragEvent, panel: Panel) => {
+    if (isProtectedAppFramePanel(panel)) return;
     if (!isPrimaryPointer(e)) return;
     if ('button' in e && (e as any).button === 2) return; // ignore right clicks
     const startImmediate = Boolean((e as any).startImmediate || (e as any).isArmed);
@@ -1227,6 +1239,9 @@ export function useWorkspaceState({
   };
 
   const handleUndockPanel = (id: string, clientX?: number, clientY?: number, width?: number, height?: number) => {
+    const targetPanel = panelsRef.current.find((p) => p.id === id);
+    if (isProtectedAppFramePanel(targetPanel)) return;
+
     const x = clientX || Math.max(100, Math.min(500, Math.random() * 300 + 100));
     const y = clientY || Math.max(80, Math.min(300, Math.random() * 200 + 80));
     const w = width || 320;
@@ -1237,7 +1252,8 @@ export function useWorkspaceState({
 
     const prepared = panelsRef.current.map((p) => {
       if (p.id !== id) return p;
-      const resolved = TabManager.resolveSingleTabStackIfFloating(p);
+      const expanded = p.isCollapsed ? CollapseManager.expand(p) : p;
+      const resolved = TabManager.resolveSingleTabStackIfFloating(expanded);
       return {
         ...resolved,
         headerVariant: resolved.headerVariant || p.headerVariant || 'default',
@@ -1759,6 +1775,15 @@ export function useWorkspaceState({
     []
   );
 
+  const handleSetDockedPanelSize = useCallback((panelId: string, widthPx?: number, heightPx?: number) => {
+    const updated = engineRef.current?.setDockedPanelSize?.(panelId, widthPx, heightPx);
+    if (updated && engineRef.current) {
+      const snap = engineRef.current.captureContainerLayouts() as Readonly<Record<string, SeamGrid>>;
+      seamGridsRef.current = snap;
+      setSeamGrids({ ...snap });
+    }
+  }, []);
+
   const handleSetAppFrameSubheaderVisible = useCallback((visible: boolean) => {
     if (!engineRef.current?.setAppFrameSubheaderVisible) return;
     const nextGrids = engineRef.current.setAppFrameSubheaderVisible(visible) as Readonly<Record<string, SeamGrid>>;
@@ -1780,6 +1805,15 @@ export function useWorkspaceState({
     setActiveProfileId(res.profileId);
     setDropPolicy(res.dropPolicy);
     dropPolicyRef.current = res.dropPolicy;
+    const preferredIds = res.preferredVisualizerId
+      ? [res.preferredVisualizerId]
+      : engineRef.current.getPreferredVisualizerIds?.(res.profileId);
+    if (preferredIds && preferredIds.length > 0) {
+      const registered = preferredIds.filter((id) => Boolean(globalVisualizerRegistry.get(id)));
+      if (registered.length > 0) {
+        globalVisualizerRegistry.setActiveIds(registered);
+      }
+    }
     return res;
   }, []);
 
@@ -2243,7 +2277,7 @@ export function useWorkspaceState({
 
   const handleClosePanel = (id: string) => {
     const act = panelsRef.current.find((p) => p.id === id);
-    if (!act) return;
+    if (!act || isProtectedAppFramePanel(act)) return;
 
     let nextPanels = panelsRef.current.filter((p) => p.id !== id);
     if (engineRef.current) {
@@ -2266,7 +2300,7 @@ export function useWorkspaceState({
 
   const handlePopoutPanel = (id: string, width?: number, height?: number) => {
     const act = panels.find((p) => p.id === id);
-    if (act) {
+    if (act && !isProtectedAppFramePanel(act)) {
       // Store in memory map for 1-to-1 restoration
       poppedPanelsMapRef.current.set(act.id, act);
 
@@ -2309,6 +2343,8 @@ export function useWorkspaceState({
   };
 
   const handleToggleFullScreen = (id: string) => {
+    const target = panelsRef.current.find((p) => p.id === id);
+    if (isProtectedAppFramePanel(target)) return;
     setPanels((prev) =>
       prev.map((p) => {
         if (p.id === id) {
@@ -2319,20 +2355,55 @@ export function useWorkspaceState({
     );
   };
 
-  const handleToggleCollapse = (id: string) => {
+  const handleToggleCollapse = (id: string, opts?: { deep?: boolean }) => {
+    const target = panelsRef.current.find((p) => p.id === id);
+    if (!target || isProtectedAppFramePanel(target)) return;
+
+    const isDocked = target.zone !== 'floating' && Boolean(target.parentId);
+    const hasTabs = Boolean(target.state?.isTab || (target.state?.tabs && target.state.tabs.length > 1));
+    const tabPos = target.state?.tabPosition as string | undefined;
+    const handleLoc = target.state?.handleLocation as string | undefined;
+    const isSideStrip =
+      (hasTabs && (tabPos === 'left' || tabPos === 'right')) ||
+      (target.variant === 'window' && (handleLoc === 'left' || handleLoc === 'right')) ||
+      (target.variant === 'standard' && target.state?.orientation === 'row');
+
+    const wantsDeep = opts?.deep === true;
+    const isPromotingToDeep = Boolean(target.isCollapsed && wantsDeep && !target.state?.isDeepCollapsed);
+    const nextCollapsed = isPromotingToDeep ? true : !target.isCollapsed;
+    const hostGrid = isDocked && target.parentId ? seamGridsRef.current[target.parentId] : undefined;
+    const axis = CollapseManager.resolveCollapseAxis(target, hostGrid);
+    const railPx = wantsDeep ? 16 : 28;
+
+    if (isDocked && engineRef.current?.setDockedPanelCollapsed) {
+      if (isPromotingToDeep) {
+        engineRef.current.setDockedPanelCollapsed(id, false, axis);
+      }
+      // Deep collapse ALWAYS folds a track to 16px rail; normal collapse folds matching strip axis (horizontal rows or side tabs/strips) to 28px
+      const shouldFoldNormalTrack = axis === 'horizontal' || isSideStrip;
+      if (wantsDeep || !nextCollapsed || shouldFoldNormalTrack) {
+        const updatedGrids = engineRef.current.setDockedPanelCollapsed(id, nextCollapsed, axis, railPx);
+        if (updatedGrids) {
+          const snap = engineRef.current.captureContainerLayouts() as Readonly<Record<string, SeamGrid>>;
+          seamGridsRef.current = snap;
+          setSeamGrids({ ...snap });
+        }
+      }
+    }
+
     setPanels((prev) =>
       prev.map((p) => {
-        if (p.id === id) {
-          const toggled = CollapseManager.toggle(p, (p.collapseMode as any) || 'icon-only');
-          triggerLog(
-            `Panel "${p.title}" ${toggled.isCollapsed ? 'collapsed (folded)' : 'restored (unfolded)'}.`,
-            'info',
-            'PANEL_COLLAPSE',
-            { panelId: id, isCollapsed: toggled.isCollapsed }
-          );
-          return toggled;
-        }
-        return p;
+        if (p.id !== id) return p;
+        const toggled = wantsDeep
+          ? CollapseManager.toggle(p, 'line', { deep: true, railPx: 16, axis })
+          : CollapseManager.toggle(p, hasTabs ? 'tab-strip' : 'header-only', { axis });
+        triggerLog(
+          `Panel "${p.title}" ${toggled.isCollapsed ? (wantsDeep ? 'deep-collapsed to rail' : 'collapsed') : 'restored'}.`,
+          'info',
+          'PANEL_COLLAPSE',
+          { panelId: id, isCollapsed: toggled.isCollapsed, deep: wantsDeep }
+        );
+        return toggled;
       })
     );
   };
@@ -2397,6 +2468,66 @@ export function useWorkspaceState({
     return newPanel;
   };
 
+  const handleCreatePanels = (
+    configs: Array<
+      (Partial<Panel> & { title?: string; type: string }) & { useBlueprint?: boolean }
+    >
+  ): Panel[] => {
+    if (configs.length === 0) return [];
+    let currentZ = maxZIndexRef.current;
+    const created: Panel[] = configs.map((config, idx) => {
+      currentZ += 1;
+      const base = config.useBlueprint
+        ? (globalPanelRegistry.createPanelInstance(config.type, {
+            ...config,
+            zIndex: currentZ,
+            offsetIndex: idx,
+          }) as Panel)
+        : ({
+            id: config.id || `panel-${Date.now()}-${idx}-${Math.floor(Math.random() * 1000)}`,
+            zone: 'floating',
+            floatingPos: { x: 180 + idx * 24, y: 140 + idx * 24, width: 350, height: 280, zIndex: currentZ },
+            title: config.title || config.type,
+            ...config,
+          } as Panel);
+
+      const finalVariant = base.variant || 'standard';
+      const finalState = base.state ? { ...base.state } : {};
+      if (
+        (finalVariant === 'core' || finalVariant === 'window') &&
+        finalState.orientation &&
+        finalState.orientation !== 'col'
+      ) {
+        finalState.orientation = 'col';
+      }
+      return {
+        ...base,
+        variant: finalVariant,
+        state: Object.keys(finalState).length > 0 ? finalState : undefined,
+      };
+    });
+
+    maxZIndexRef.current = currentZ;
+    setMaxZIndex(currentZ);
+
+    setPanels((prev) => {
+      const appFrame = prev.find((p) => p.type === 'app-frame' || p.variant === 'app-frame');
+      const normalized = created.map((np) => {
+        const isAppFrame = np.variant === 'app-frame' || np.type === 'app-frame';
+        if (!isAppFrame && np.zone !== 'floating' && !np.parentId && appFrame) {
+          return { ...np, parentId: appFrame.id };
+        }
+        return np;
+      });
+      return [...prev, ...normalized];
+    });
+
+    triggerLog(`Created ${created.length} panel(s)`, 'success', 'PANEL_CREATE', {
+      panelIds: created.map((p) => p.id),
+    });
+    return created;
+  };
+
   const handleCreateCustomPanelOnFly = (title: string, defaultMarkdown?: string) => {
     return handleCreatePanel({
       title,
@@ -2438,6 +2569,7 @@ export function useWorkspaceState({
     pointerPos,
     dropPolicy,
     handleResizeSeamTrack,
+    handleSetDockedPanelSize,
     handleCommitSeamZone,
     handleCommitTabStack,
     handleSetAppFrameSubheaderVisible,
@@ -2484,6 +2616,7 @@ export function useWorkspaceState({
     handleClosePanel,
     handleUpdatePanel,
     handleCreatePanel,
+    handleCreatePanels,
     handleCreateCustomPanelOnFly,
     handleCreateTemplatePanel,
   };

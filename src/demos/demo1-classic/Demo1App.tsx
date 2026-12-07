@@ -6,9 +6,12 @@ import { LayoutBar } from '../../toolkit-extended/labs/legacy';
 import PanelCreatorModal, { PanelOption } from '../../toolkit-extended/labs/panel-creator/PanelCreatorModal';
 import { DEMO_PAYLOAD_OPTIONS } from '../demoPayloadOptions';
 import { usePanelContextMenu } from '../../toolkit-extended/PanelContextMenu';
-import { ClassicIdeZoning } from '../../toolkit-extended/zoning';
 import { createLocalStoragePersistenceAdapter } from '../../toolkit-extended/persistence/LocalStoragePersistenceAdapter';
-import { PopoutPanelContainer } from '../../toolkit-extended';
+import {
+  PopoutPanelContainer,
+  createClassicIdeLayoutEngine,
+  registerDefaultVisualizers,
+} from '../../toolkit-extended';
 import { registerSharedPanels } from '../shared-registry';
 
 // Sub-components & hooks decomposed via Separation of Concerns
@@ -62,11 +65,26 @@ export default function Demo1App() {
   // 2. Interactive canvas elements concern
   const canvas = useCanvasState({ onLog: log });
 
+  const layoutEngine = React.useMemo(
+    () =>
+      createClassicIdeLayoutEngine({
+        leftWidth: SYSTEM_LAYOUTS[0].leftWidth,
+        rightWidth: SYSTEM_LAYOUTS[0].rightWidth,
+        bottomHeight: SYSTEM_LAYOUTS[0].bottomHeight,
+      }),
+    []
+  );
+
+  React.useEffect(() => {
+    registerDefaultVisualizers();
+  }, []);
+
   // 3. Workspace state engine
   const workspace = useWorkspaceState({
     systemLayouts: SYSTEM_LAYOUTS,
     defaultActiveLayoutId: 'preset-standard-v3',
     persistenceAdapter,
+    layoutEngine,
     onLog: log,
   });
   workspaceRef.current = workspace;
@@ -84,28 +102,36 @@ export default function Demo1App() {
     log,
   });
 
-  // 5. Extended Desktop Context Menu hook
-  const { handlePanelContextMenu, ContextMenuPortal } = usePanelContextMenu({
-    onUndock: workspace.handleUndockPanel,
-    onDock: workspace.handleDockFloatingPanel,
-    onToggleFullScreen: workspace.handleToggleFullScreen,
-    onPopout: workspace.handlePopoutPanel,
-    onToggleCollapse: workspace.handleToggleCollapse,
-    onClose: workspace.handleClosePanel,
-    onUpdatePanel: workspace.handleUpdatePanel,
-    onCreatePanel: workspace.handleCreatePanel,
-    onOpenRegistry: handleOpenRegistryManager,
-    onOpenRegistryManager: handleOpenRegistryManager,
-    onResetLayout: handleReset,
-    onLog: log,
-  });
+  // 5. Extended Desktop Context Menu hook (Zero-Cost Opt-In: Dev stop-gap only)
+  const { handlePanelContextMenu, ContextMenuPortal } = usePanelContextMenu(
+    {
+      onUndock: workspace.handleUndockPanel,
+      onDock: workspace.handleDockFloatingPanel,
+      onToggleFullScreen: workspace.handleToggleFullScreen,
+      onPopout: workspace.handlePopoutPanel,
+      onToggleCollapse: workspace.handleToggleCollapse,
+      onClose: workspace.handleClosePanel,
+      onUpdatePanel: workspace.handleUpdatePanel,
+      onCreatePanel: workspace.handleCreatePanel,
+      onOpenRegistry: handleOpenRegistryManager,
+      onOpenRegistryManager: handleOpenRegistryManager,
+      onResetLayout: handleReset,
+      onLog: log,
+    },
+    { devMode: Boolean((import.meta as any).env?.DEV) }
+  );
 
   const handleCreatePanels = (selected: PanelOption[]) => {
-    selected.forEach((opt, idx) => {
-      setTimeout(() => {
-        workspace.handleCreateTemplatePanel(opt.title, opt.variant, opt.registryType, opt.headerVariant, opt.state);
-      }, idx * 50);
-    });
+    workspace.handleCreatePanels(
+      selected.map((opt) => ({
+        title: opt.title,
+        type: opt.registryType,
+        variant: opt.variant,
+        headerVariant: opt.headerVariant,
+        state: opt.state,
+        useBlueprint: opt.useBlueprint,
+      }))
+    );
     setShowPanelCreator(false);
   };
 
@@ -141,7 +167,16 @@ export default function Demo1App() {
     <DemoAppContext.Provider value={demoContextValue}>
       <WorkspaceLayout
         zoningMode="classic"
-        zoningComponent={ClassicIdeZoning}
+        layoutEngine={workspace.layoutEngine}
+        activeProfileId={workspace.activeProfileId}
+        containerLayouts={workspace.containerLayouts}
+        computedSeamZones={workspace.computedSeamZones}
+        activeSeamZone={workspace.activeSeamZone}
+        hoveredPanelTarget={workspace.hoveredPanelTarget}
+        contextualTabTarget={workspace.contextualTabTarget}
+        visualizerDropResolution={workspace.visualizerDropResolution}
+        pointerPos={workspace.pointerPos}
+        dropPolicy={workspace.dropPolicy}
         eventBus={workspace.eventBus}
         panels={workspace.panels}
         leftWidth={workspace.leftWidth}

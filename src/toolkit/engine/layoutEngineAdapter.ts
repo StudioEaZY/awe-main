@@ -48,7 +48,7 @@ export interface LayoutContainerRenderCallbacks {
     height?: number
   ) => void;
   readonly onToggleFullScreen?: (id: string) => void;
-  readonly onToggleCollapse?: (id: string) => void;
+  readonly onToggleCollapse?: (id: string, opts?: { deep?: boolean }) => void;
   readonly onPopout?: (id: string, width?: number, height?: number) => void;
   readonly onDragStart?: (e: any, panel: CorePanelDescriptor) => void;
 }
@@ -130,6 +130,15 @@ export interface LayoutEngineAdapter {
     totalAxisPx: number
   ): unknown | null;
 
+  setDockedPanelSize?(panelId: string, widthPx?: number, heightPx?: number): Record<string, unknown> | null;
+
+  setDockedPanelCollapsed?(
+    panelId: string,
+    collapsed: boolean,
+    axis: 'horizontal' | 'vertical',
+    railPx?: number
+  ): Record<string, unknown> | null;
+
   setAppFrameSubheaderVisible?(visible: boolean): Record<string, unknown>;
 
   getDropPolicy(): SeamDropPolicy;
@@ -154,6 +163,12 @@ export interface LayoutEngineAdapter {
   setActiveDropTarget?(zone: SeamZone | null): void;
   setComputedDropTargets?(zones: readonly SeamZone[]): void;
 
+  /** Optional root workspace renderer when no app-frame panel is present or engine owns the full canvas. */
+  readonly renderRoot?: (props: LayoutContainerRenderProps) => any;
   /** Optional UI renderer delegated to by AppFrame, PanelWrapper, FloatingWindow, and PanelNestedContainer. */
   readonly renderContainer?: (props: LayoutContainerRenderProps) => any;
+  /** Default visualizer IDs activated automatically when this engine mounts. */
+  readonly defaultVisualizerIds?: readonly string[];
+  /** Optional resolver mapping a spatial profileId to its preferred visualizer IDs. */
+  readonly getPreferredVisualizerIds?: (profileId: string) => readonly string[];
 }

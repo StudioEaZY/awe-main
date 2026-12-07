@@ -1,8 +1,12 @@
 import React from 'react';
 import {
+  CorePanelBlueprint,
   CorePanelDescriptor,
   FloatingPosition,
   HeaderVariant,
+  PanelCollapseSpec,
+  PanelShapeSpec,
+  PanelSizingSpec,
   PanelVariant,
   SeamGrid,
   ZoneType,
@@ -18,6 +22,10 @@ export type {
   SeamGrid,
   WorkspaceEvent,
   EventHandler,
+  PanelSizingSpec,
+  PanelShapeSpec,
+  PanelCollapseSpec,
+  CorePanelBlueprint,
 };
 
 export interface PanelDescriptor extends CorePanelDescriptor {

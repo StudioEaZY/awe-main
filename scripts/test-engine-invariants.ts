@@ -45,6 +45,7 @@ import {
   runSeamZonesAndSerializationSuite,
   runLifetimeAndDeferredResizeSuite,
   runSeamProfilesAndRulesSuite,
+  runV2ArchitectureSuite,
 } from './invariants';
 
 console.log(`${BOLD}====================================================${RESET}`);
@@ -74,6 +75,7 @@ runSeamGridMathSuite();
 runSeamZonesAndSerializationSuite();
 runLifetimeAndDeferredResizeSuite();
 runSeamProfilesAndRulesSuite();
+runV2ArchitectureSuite();
 
 // Print summary and exit with status code
 printSummaryAndExit('ENGINE INVARIANT TESTS');

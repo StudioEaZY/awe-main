@@ -17,6 +17,7 @@ export default defineConfig(() => {
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
+        '@awe-modules': path.resolve(__dirname, 'src/demos/demo3-eazy/awe-modules'),
       },
     },
     server: {

@@ -15,6 +15,7 @@ export interface PanelHandleProps {
   children?: React.ReactNode;
   onContextMenu?: (e: React.MouseEvent) => void;
   onClick?: (e: React.MouseEvent) => void;
+  onDoubleClick?: (e: React.MouseEvent) => void;
   gripType?: PanelGripType;
   explicitGripType?: PanelGripType;
   dotSize?: number;
@@ -69,6 +70,7 @@ export const PanelHandle: React.FC<PanelHandleProps> = ({
   children,
   onContextMenu,
   onClick,
+  onDoubleClick,
   gripType,
   explicitGripType = gripType,
   dotSize = 2,
@@ -117,12 +119,19 @@ export const PanelHandle: React.FC<PanelHandleProps> = ({
     <div
       ref={containerRef}
       data-dock-handle="true"
+      data-awe-handle="true"
       data-panel-id={panel.id}
       onPointerDown={onDockDragStart}
       onClick={(e) => {
         if (onClick) {
           e.stopPropagation();
           onClick(e);
+        }
+      }}
+      onDoubleClick={(e) => {
+        if (onDoubleClick) {
+          e.stopPropagation();
+          onDoubleClick(e);
         }
       }}
       onContextMenu={handleContextMenu}

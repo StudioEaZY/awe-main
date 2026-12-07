@@ -71,7 +71,7 @@ export class TabManager {
 
   /**
    * Performs drag-and-drop tab reordering within the tab strip.
-   * Updates panel state in place and in AweStore without full layout cascades.
+   * Updates panel state cleanly without full layout cascades.
    */
   public static reorder(
     panel: Panel,

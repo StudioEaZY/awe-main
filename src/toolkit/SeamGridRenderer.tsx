@@ -5,6 +5,7 @@ import { SeamTrackCoords } from './engine/seamZoneEngine';
 import { PanelDragEvent } from './touchSlop';
 import { useWorkspace } from './WorkspaceContext';
 import PanelWrapper from './PanelWrapper';
+import { snapToDevicePixel, toLocalDelta } from './dpi';
 
 /**
  * Measures exact screen-space coordinates of every column & row seam in a live CSS Grid DOM element.
@@ -68,6 +69,16 @@ interface SeamHandleDescriptor {
 }
 
 function canResizeSeam(tracks: SeamGrid['colTracks'], seamIdx: number): boolean {
+  const prev = tracks[seamIdx - 1];
+  const next = tracks[seamIdx];
+  const isDiscreteSnapSeam =
+    Boolean(prev?.lockedIntrinsic && prev.discreteSizes && prev.discreteSizes.length > 1) ||
+    Boolean(next?.lockedIntrinsic && next.discreteSizes && next.discreteSizes.length > 1);
+
+  if (isDiscreteSnapSeam) {
+    return tracks.some((t) => t.fixedPx === null);
+  }
+
   let hasFlexBefore = false;
   for (let i = seamIdx - 1; i >= 0; i--) {
     if (tracks[i].fixedPx === null) {
@@ -83,9 +94,8 @@ function canResizeSeam(tracks: SeamGrid['colTracks'], seamIdx: number): boolean 
     }
   }
   if (!hasFlexBefore || !hasFlexAfter) return false;
-  // When a fixed strip (e.g. 32px subheader) sits between two flex tracks, place the resize
-  // handle cleanly on its leading edge (where the previous track is flex), avoiding a duplicate handle.
-  if (tracks[seamIdx - 1].fixedPx !== null) return false;
+  // Avoid redundant seam handles strictly between two adjacent fixed/intrinsic tracks
+  if (tracks[seamIdx - 1].fixedPx !== null && tracks[seamIdx].fixedPx !== null) return false;
   return true;
 }
 
@@ -93,48 +103,72 @@ function computeSeamHandles(coords: SeamTrackCoords, grid: SeamGrid): SeamHandle
   const handles: SeamHandleDescriptor[] = [];
   const { gridRect, colPos, rowPos } = coords;
 
-  // Interior vertical seams (between col c-1 and c)
+  // Interior vertical seams (between col c-1 and c) - merge contiguous adjacent row segments
   for (let c = 1; c < grid.colTracks.length; c++) {
     if (!canResizeSeam(grid.colTracks, c)) continue;
     const x = colPos[c] - gridRect.x;
+    let runStart = -1;
+    const flushColRun = (rEnd: number) => {
+      if (runStart === -1) return;
+      const y0 = rowPos[runStart] - gridRect.y;
+      const y1 = rowPos[rEnd] - gridRect.y;
+      if (y1 - y0 >= 10) {
+        handles.push({
+          key: `v-${c}-${runStart}-${rEnd}`,
+          trackType: 'col',
+          seamIdx: c,
+          left: x,
+          top: y0,
+          height: y1 - y0,
+        });
+      }
+      runStart = -1;
+    };
+
     for (let r = 0; r < grid.rowTracks.length; r++) {
       const hasLeft = grid.cells.some((cell) => cell.c1 === c && cell.r0 <= r && cell.r1 > r);
       const hasRight = grid.cells.some((cell) => cell.c0 === c && cell.r0 <= r && cell.r1 > r);
-      if (!hasLeft || !hasRight) continue;
-      const y0 = rowPos[r] - gridRect.y;
-      const y1 = rowPos[r + 1] - gridRect.y;
-      if (y1 - y0 < 10) continue;
-      handles.push({
-        key: `v-${c}-${r}`,
-        trackType: 'col',
-        seamIdx: c,
-        left: x,
-        top: y0,
-        height: y1 - y0,
-      });
+      if (hasLeft && hasRight) {
+        if (runStart === -1) runStart = r;
+      } else {
+        flushColRun(r);
+      }
     }
+    flushColRun(grid.rowTracks.length);
   }
 
-  // Interior horizontal seams (between rows r-1 and r, cascading past fixed subheaders)
+  // Interior horizontal seams (between rows r-1 and r, cascading past fixed subheaders) - merge contiguous col segments
   for (let r = 1; r < grid.rowTracks.length; r++) {
     if (!canResizeSeam(grid.rowTracks, r)) continue;
     const y = rowPos[r] - gridRect.y;
+    let runStart = -1;
+    const flushRowRun = (cEnd: number) => {
+      if (runStart === -1) return;
+      const x0 = colPos[runStart] - gridRect.x;
+      const x1 = colPos[cEnd] - gridRect.x;
+      if (x1 - x0 >= 10) {
+        handles.push({
+          key: `h-${r}-${runStart}-${cEnd}`,
+          trackType: 'row',
+          seamIdx: r,
+          left: x0,
+          top: y,
+          width: x1 - x0,
+        });
+      }
+      runStart = -1;
+    };
+
     for (let c = 0; c < grid.colTracks.length; c++) {
       const hasTop = grid.cells.some((cell) => cell.r1 === r && cell.c0 <= c && cell.c1 > c);
       const hasBot = grid.cells.some((cell) => cell.r0 === r && cell.c0 <= c && cell.c1 > c);
-      if (!hasTop || !hasBot) continue;
-      const x0 = colPos[c] - gridRect.x;
-      const x1 = colPos[c + 1] - gridRect.x;
-      if (x1 - x0 < 10) continue;
-      handles.push({
-        key: `h-${r}-${c}`,
-        trackType: 'row',
-        seamIdx: r,
-        left: x0,
-        top: y,
-        width: x1 - x0,
-      });
+      if (hasTop && hasBot) {
+        if (runStart === -1) runStart = c;
+      } else {
+        flushRowRun(c);
+      }
     }
+    flushRowRun(grid.colTracks.length);
   }
 
   return handles;
@@ -149,7 +183,7 @@ export interface SeamGridRendererProps {
   readonly onClose: (id: string) => void;
   readonly onUndock: (id: string, clientX?: number, clientY?: number, width?: number, height?: number) => void;
   readonly onToggleFullScreen?: (id: string) => void;
-  readonly onToggleCollapse?: (id: string) => void;
+  readonly onToggleCollapse?: (id: string, opts?: { deep?: boolean }) => void;
   readonly onPopout?: (id: string, width?: number, height?: number) => void;
   readonly onDragStart?: (e: PanelDragEvent, panel: Panel) => void;
 }
@@ -173,6 +207,8 @@ export const SeamGridRenderer: React.FC<SeamGridRendererProps> = ({
   onDragStart,
 }) => {
   const gridRef = useRef<HTMLDivElement>(null);
+  const latestGridRef = useRef<SeamGrid>(grid);
+  latestGridRef.current = grid;
   const { actions, viewLifetimeManager } = useWorkspace();
   const [seamHandles, setSeamHandles] = useState<SeamHandleDescriptor[]>([]);
   const [activeSeamKey, setActiveSeamKey] = useState<string | null>(null);
@@ -215,10 +251,23 @@ export const SeamGridRenderer: React.FC<SeamGridRendererProps> = ({
       if (!el || !actions.onResizeSeamTrack) return;
 
       const rect = el.getBoundingClientRect();
-      const totalAxisPx = handle.trackType === 'col' ? rect.width : rect.height;
+      const { scaleX, scaleY } = {
+        scaleX: el.offsetWidth > 0 ? rect.width / el.offsetWidth : 1,
+        scaleY: el.offsetHeight > 0 ? rect.height / el.offsetHeight : 1,
+      };
+      const totalAxisPx = handle.trackType === 'col' ? rect.width / (scaleX || 1) : rect.height / (scaleY || 1);
       if (totalAxisPx <= 0) return;
 
       let prevCoord = handle.trackType === 'col' ? e.clientX : e.clientY;
+      const isCol = handle.trackType === 'col';
+      const anchorLowIds = latestGridRef.current.cells
+        .filter((cell) => (isCol ? cell.c1 === handle.seamIdx : cell.r1 === handle.seamIdx))
+        .map((cell) => cell.id);
+      const anchorHighIds = latestGridRef.current.cells
+        .filter((cell) => (isCol ? cell.c0 === handle.seamIdx : cell.r0 === handle.seamIdx))
+        .map((cell) => cell.id);
+      let liveSeamIdx = handle.seamIdx;
+
       setActiveSeamKey(handle.key);
       document.documentElement.setAttribute('data-awe-resizing', 'true');
       document.body.classList.add('select-none');
@@ -226,10 +275,27 @@ export const SeamGridRenderer: React.FC<SeamGridRendererProps> = ({
 
       const onMove = (me: PointerEvent) => {
         const currentCoord = handle.trackType === 'col' ? me.clientX : me.clientY;
-        const deltaPx = currentCoord - prevCoord;
+        const rawDelta = currentCoord - prevCoord;
+        const local = toLocalDelta(
+          handle.trackType === 'col' ? rawDelta : 0,
+          handle.trackType === 'row' ? rawDelta : 0,
+          el
+        );
+        const deltaPx = handle.trackType === 'col' ? local.dx : local.dy;
         if (Math.abs(deltaPx) < 0.5) return;
         prevCoord = currentCoord;
-        actions.onResizeSeamTrack?.(containerId, handle.trackType, handle.seamIdx, deltaPx, totalAxisPx);
+
+        // Re-resolve seam index from anchor cells so Disjoint Seam Crossing mid-drag tracks the exact same divider
+        const curGrid = latestGridRef.current;
+        if (anchorLowIds.length > 0) {
+          const matchLow = curGrid.cells.find((c) => c.id === anchorLowIds[0]);
+          if (matchLow) liveSeamIdx = isCol ? matchLow.c1 : matchLow.r1;
+        } else if (anchorHighIds.length > 0) {
+          const matchHigh = curGrid.cells.find((c) => c.id === anchorHighIds[0]);
+          if (matchHigh) liveSeamIdx = isCol ? matchHigh.c0 : matchHigh.r0;
+        }
+
+        actions.onResizeSeamTrack?.(containerId, handle.trackType, liveSeamIdx, deltaPx, totalAxisPx);
         viewLifetimeManager?.syncAllRects();
       };
 
@@ -251,6 +317,66 @@ export const SeamGridRenderer: React.FC<SeamGridRendererProps> = ({
     [actions, containerId, refreshSeams, viewLifetimeManager]
   );
 
+  const hostPanel = panelById.get(containerId);
+  const isWindowContainer = Boolean(hostPanel?.variant === 'window' && !hostPanel.state?.isSeamCluster);
+  const panelCells = grid.cells.filter((c) => c.kind === 'panel' && c.panelId);
+  const allChildrenStandard =
+    isWindowContainer &&
+    panelCells.length > 0 &&
+    panelCells.every((c) => panelById.get(c.panelId!)?.variant === 'standard');
+
+  const totalColFlex = grid.colTracks.reduce(
+    (sum, t) => sum + (t.fixedPx === null ? (t.weight > 0 ? t.weight : 1) : 0),
+    0
+  );
+  const colNorm = totalColFlex > 0 && totalColFlex < 1 ? 1 / totalColFlex : 1;
+
+  const baseCols = grid.colTracks.map((t, colIdx) => {
+    if (t.fixedPx !== null) {
+      return t.lockedIntrinsic || t.collapsed
+        ? `minmax(${t.fixedPx}px, ${t.fixedPx}px)`
+        : `${t.fixedPx}px`;
+    }
+    const hasContained = grid.cells.some((c) => c.c0 === colIdx && c.c1 === colIdx + 1);
+    const minPx = grid.colTracks.length === 1 || !hasContained ? 0 : (t.minPx ?? 0);
+    const effWeight = (t.weight > 0 ? t.weight : 1) * colNorm;
+    return minPx > 0 ? `minmax(${minPx}px, ${effWeight}fr)` : `minmax(0px, ${effWeight}fr)`;
+  });
+  if (allChildrenStandard && grid.colTracks.every((t) => t.fixedPx !== null)) {
+    baseCols.push('minmax(0px, 1fr)');
+  }
+
+  const totalRowFlex = grid.rowTracks.reduce(
+    (sum, t) => sum + (t.fixedPx === null ? (t.weight > 0 ? t.weight : 1) : 0),
+    0
+  );
+  const rowNorm = totalRowFlex > 0 && totalRowFlex < 1 ? 1 / totalRowFlex : 1;
+
+  const baseRows = grid.rowTracks.map((t, rowIdx) => {
+    if (t.fixedPx === null) {
+      const hasContained = grid.cells.some((c) => c.r0 === rowIdx && c.r1 === rowIdx + 1);
+      const minPx = grid.rowTracks.length === 1 || !hasContained ? 0 : (t.minPx ?? 0);
+      const effWeight = (t.weight > 0 ? t.weight : 1) * rowNorm;
+      return minPx > 0 ? `minmax(${minPx}px, ${effWeight}fr)` : `minmax(0px, ${effWeight}fr)`;
+    }
+    const isSubheaderRow = grid.cells.some(
+      (c) => c.kind === 'subheader' && c.r0 === rowIdx && c.r1 === rowIdx + 1
+    );
+    if (isSubheaderRow) return `minmax(${t.fixedPx}px, max-content)`;
+    return t.lockedIntrinsic || t.collapsed
+      ? `minmax(${t.fixedPx}px, ${t.fixedPx}px)`
+      : `${t.fixedPx}px`;
+  });
+  if (
+    allChildrenStandard &&
+    grid.rowTracks.every((t, rowIdx) =>
+      t.fixedPx !== null ||
+      grid.cells.some((c) => c.kind === 'subheader' && c.r0 === rowIdx && c.r1 === rowIdx + 1)
+    )
+  ) {
+    baseRows.push('minmax(0px, 1fr)');
+  }
+
   return (
     <div
       ref={gridRef}
@@ -260,16 +386,8 @@ export const SeamGridRenderer: React.FC<SeamGridRendererProps> = ({
       style={{
         display: 'grid',
         gap: '2px',
-        gridTemplateColumns: grid.colTracks.map((t) => `${t.weight}fr`).join(' '),
-        gridTemplateRows: grid.rowTracks
-          .map((t, rowIdx) => {
-            if (t.fixedPx === null) return `${t.weight}fr`;
-            const isSubheaderRow = grid.cells.some(
-              (c) => c.kind === 'subheader' && c.r0 === rowIdx && c.r1 === rowIdx + 1
-            );
-            return isSubheaderRow ? `minmax(${t.fixedPx}px, auto)` : `${t.fixedPx}px`;
-          })
-          .join(' '),
+        gridTemplateColumns: baseCols.join(' '),
+        gridTemplateRows: baseRows.join(' '),
       }}
     >
       {grid.cells.map((cell) => {
@@ -329,22 +447,23 @@ export const SeamGridRenderer: React.FC<SeamGridRendererProps> = ({
               <div
                 key={h.key}
                 role="separator"
+                data-awe-seam-handle="true"
                 aria-orientation={isVertical ? 'vertical' : 'horizontal'}
                 onPointerDown={(e) => handleSeamPointerDown(h, e)}
                 style={
                   isVertical
                     ? {
                         position: 'absolute',
-                        left: `${h.left - 4}px`,
-                        top: `${h.top}px`,
+                        left: `${snapToDevicePixel(h.left - 4)}px`,
+                        top: `${snapToDevicePixel(h.top)}px`,
                         width: '8px',
-                        height: `${h.height}px`,
+                        height: `${snapToDevicePixel(h.height ?? 0)}px`,
                       }
                     : {
                         position: 'absolute',
-                        left: `${h.left}px`,
-                        top: `${h.top - 4}px`,
-                        width: `${h.width}px`,
+                        left: `${snapToDevicePixel(h.left)}px`,
+                        top: `${snapToDevicePixel(h.top - 4)}px`,
+                        width: `${snapToDevicePixel(h.width ?? 0)}px`,
                         height: '8px',
                       }
                 }

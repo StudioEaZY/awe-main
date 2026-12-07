@@ -1,6 +1,7 @@
 import React from "react";
 import { Panel } from "./types";
 import { globalPanelRegistry } from "./PanelRegistry";
+import { globalShapeRegistry } from "./ShapeRegistry";
 import { WorkspaceContext } from "./WorkspaceContext";
 import { ViewSlotAnchor } from "./ViewSlotAnchor";
 import { isPersistentViewEligible } from "./PersistentViewHost";
@@ -114,18 +115,18 @@ export const PanelBody: React.FC<PanelBodyProps> = ({
     );
   };
 
-  const isCircle = Boolean(panel.state?.shape === 'circle' || panel.state?.isCircle);
+  const isCustomShape = globalShapeRegistry.isCustomShape(panel);
 
   return (
     <div
-      className={`relative flex-1 w-full h-full min-w-0 min-h-0 ${isCircle ? 'overflow-visible flex items-center justify-center' : 'overflow-hidden'} ${
+      className={`relative flex-1 w-full h-full min-w-0 min-h-0 ${isCustomShape ? 'overflow-visible flex items-center justify-center' : 'overflow-hidden'} ${
         isCore ? "flex flex-col" : ""
       } ${className}`}
       style={style}
       data-panel-body={panel.id}
     >
       {/* Primary Content */}
-      <div className={`flex-1 w-full h-full min-w-0 min-h-0 relative ${isCircle ? 'overflow-visible flex items-center justify-center' : ''}`}>
+      <div className={`flex-1 w-full h-full min-w-0 min-h-0 relative ${isCustomShape ? 'overflow-visible flex items-center justify-center' : ''}`}>
         {renderContent()}
       </div>
     </div>

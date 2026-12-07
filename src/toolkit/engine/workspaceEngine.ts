@@ -22,15 +22,23 @@ import {
 import {
   DEFAULT_MIN_TRACK_PX,
   DEFAULT_SUBHEADER_PX,
+  DEFAULT_DEEP_COLLAPSE_RAIL_PX,
   cloneSeamGrid,
+  collapseSeamCell,
   collectSeamGridPanelIds,
+  computeWindowMinSize,
   createDefaultSeamGrid,
   deepCloneSeamGrids,
+  expandSeamCell,
   hydrateSeamGridFromPanels,
   insertPanelIntoSeamGrid,
   removePanelFromSeamGrid,
   resizeSeamTrackWithCascade,
+  resolvePanelTrackSpec,
   setSeamGridSubheaderVisibility,
+  setSeamPanelFixedSize,
+  stripSelfBodyIfPopulated,
+  syncSharedIntrinsicTracks,
 } from './seamGrid';
 import { SEAM_PROFILE_IDS, getGlobalSeamProfileRegistry } from './seamProfiles';
 import { isDescendantInSeamGrids } from './seamZoneEngine';
@@ -158,7 +166,10 @@ export function reconcileSeamGrids(
               : z === 'bottom'
                 ? { axis: 'horizontal' as const, lineIdx: updated.rowTracks.length, side: 'bottom' as const, startIdx: 0, endIdx: updated.colTracks.length }
                 : { axis: 'vertical' as const, lineIdx: updated.colTracks.length, side: 'right' as const, startIdx: bodyRowStart, endIdx: updated.rowTracks.length };
-        const inserted = insertPanelIntoSeamGrid(updated, child.id, target);
+        const inserted = insertPanelIntoSeamGrid(updated, child.id, target, {
+          panelDescriptor: child,
+          hostPanelDescriptor: panel,
+        });
         if (inserted) {
           updated = inserted;
           afterPruneSet.add(child.id);
@@ -166,7 +177,17 @@ export function reconcileSeamGrids(
       }
     }
 
-    nextGrids[panel.id] = updated;
+    // 3. Strip any stale self-body cells if container has hideOriginalContent and real docked panels
+    if (isAppFrame || variant === 'window' || isCluster || Boolean(panel.state?.hideOriginalOnGroup)) {
+      updated = stripSelfBodyIfPopulated(updated, DEFAULT_SUBHEADER_PX);
+    }
+
+    // 4. Enforce role-accurate track locking/unlocking across single-span & multi-span cells
+    const childMap = new Map<string, CorePanelDescriptor>();
+    for (let j = 0; j < dockedChildren.length; j++) {
+      childMap.set(dockedChildren[j].id, dockedChildren[j]);
+    }
+    nextGrids[panel.id] = syncSharedIntrinsicTracks(updated, childMap, DEFAULT_MIN_TRACK_PX);
   }
 
   return nextGrids;
@@ -452,22 +473,60 @@ export class WorkspaceEngine {
       const clusterId = `seam-cluster-${clusterSeq++}`;
       const basePos = hostPanel.floatingPos ?? { x: 140, y: 120, width: 320, height: 240, zIndex: 610 };
       const isHorizJoin = zone.side === 'left' || zone.side === 'right';
+      const isBefore = zone.side === 'left' || zone.side === 'top';
+      const firstPanel = isBefore ? draggedPanel : hostPanel;
+      const secondPanel = isBefore ? hostPanel : draggedPanel;
+      const clusterAxis: 'col' | 'row' = isHorizJoin ? 'col' : 'row';
+      const firstSpec = resolvePanelTrackSpec(firstPanel, clusterAxis);
+      const secondSpec = resolvePanelTrackSpec(secondPanel, clusterAxis);
+      const dragPos = draggedPanel.floatingPos;
       const clusterPos = {
         x: basePos.x,
         y: basePos.y,
-        width: isHorizJoin ? Math.min(960, Math.round(basePos.width * 1.65)) : basePos.width,
-        height: !isHorizJoin ? Math.min(720, Math.round(basePos.height * 1.65)) : basePos.height,
+        width: isHorizJoin
+          ? Math.min(
+              960,
+              Math.round(
+                firstSpec.fixedPx !== null || secondSpec.fixedPx !== null
+                  ? (firstSpec.fixedPx ?? basePos.width) + (secondSpec.fixedPx ?? (dragPos?.width ?? basePos.width))
+                  : basePos.width * 1.65
+              )
+            )
+          : basePos.width,
+        height: !isHorizJoin
+          ? Math.min(
+              720,
+              Math.round(
+                firstSpec.fixedPx !== null || secondSpec.fixedPx !== null
+                  ? (firstSpec.fixedPx ?? basePos.height) + (secondSpec.fixedPx ?? (dragPos?.height ?? basePos.height))
+                  : basePos.height * 1.65
+              )
+            )
+          : basePos.height,
         zIndex: basePos.zIndex,
       };
 
-      const isBefore = zone.side === 'left' || zone.side === 'top';
+      const makeClusterTrack = (id: string, p: CorePanelDescriptor, spec: ReturnType<typeof resolvePanelTrackSpec>) =>
+        spec.fixedPx !== null
+          ? {
+              id,
+              weight: 0,
+              fixedPx: spec.fixedPx,
+              minPx: spec.minPx,
+              lockedIntrinsic: spec.lockedIntrinsic,
+              discreteSizes: spec.discreteSizes,
+              activeDiscreteIdx: spec.activeDiscreteIdx,
+              ownerPanelId: p.id,
+            }
+          : { id, weight: 1, fixedPx: null, minPx: spec.minPx, ownerPanelId: p.id };
+
       const clusterGrid: SeamGrid = isHorizJoin
         ? {
             colTracks: [
-              { id: `ccol-${clusterSeq}-0`, weight: 1, fixedPx: null, minPx: DEFAULT_MIN_TRACK_PX },
-              { id: `ccol-${clusterSeq}-1`, weight: 1, fixedPx: null, minPx: DEFAULT_MIN_TRACK_PX },
+              makeClusterTrack(`ccol-${clusterSeq}-0`, firstPanel, firstSpec),
+              makeClusterTrack(`ccol-${clusterSeq}-1`, secondPanel, secondSpec),
             ],
-            rowTracks: [{ id: `crow-${clusterSeq}-0`, weight: 1, fixedPx: null, minPx: DEFAULT_MIN_TRACK_PX }],
+            rowTracks: [{ id: `crow-${clusterSeq}-0`, weight: 1, fixedPx: null, minPx: 0 }],
             cells: isBefore
               ? [
                   { id: `ccell-${clusterSeq}-0`, kind: 'panel', panelId: draggedPanel.id, c0: 0, c1: 1, r0: 0, r1: 1 },
@@ -479,10 +538,10 @@ export class WorkspaceEngine {
                 ],
           }
         : {
-            colTracks: [{ id: `ccol-${clusterSeq}-0`, weight: 1, fixedPx: null, minPx: DEFAULT_MIN_TRACK_PX }],
+            colTracks: [{ id: `ccol-${clusterSeq}-0`, weight: 1, fixedPx: null, minPx: 0 }],
             rowTracks: [
-              { id: `crow-${clusterSeq}-0`, weight: 1, fixedPx: null, minPx: DEFAULT_MIN_TRACK_PX },
-              { id: `crow-${clusterSeq}-1`, weight: 1, fixedPx: null, minPx: DEFAULT_MIN_TRACK_PX },
+              makeClusterTrack(`crow-${clusterSeq}-0`, firstPanel, firstSpec),
+              makeClusterTrack(`crow-${clusterSeq}-1`, secondPanel, secondSpec),
             ],
             cells: isBefore
               ? [
@@ -546,6 +605,14 @@ export class WorkspaceEngine {
     }
 
     // 3. Standard SeamGrid insertion into hostPanel's grid
+    if (
+      hostPanel.variant === 'core' &&
+      draggedPanel.variant === 'core' &&
+      !this.dropPolicy.allowCoreInCore
+    ) {
+      return null;
+    }
+
     const hostVariant = resolvePanelVariant(hostPanel);
     const hostGrid =
       nextGrids[hostPanel.id] ??
@@ -588,6 +655,32 @@ export class WorkspaceEngine {
             kind: 'panel',
             panelId: draggedPanel.id,
           };
+          const colSpec = resolvePanelTrackSpec(draggedPanel, 'col');
+          if (colSpec.fixedPx !== null && cloned.colTracks[cloned.cells[selfIdx].c0]) {
+            cloned.colTracks[cloned.cells[selfIdx].c0] = {
+              ...cloned.colTracks[cloned.cells[selfIdx].c0],
+              weight: 0,
+              fixedPx: colSpec.fixedPx,
+              minPx: colSpec.minPx,
+              lockedIntrinsic: colSpec.lockedIntrinsic,
+              discreteSizes: colSpec.discreteSizes,
+              activeDiscreteIdx: colSpec.activeDiscreteIdx,
+              ownerPanelId: draggedPanel.id,
+            };
+          }
+          const rowSpec = resolvePanelTrackSpec(draggedPanel, 'row');
+          if (rowSpec.fixedPx !== null && cloned.rowTracks[cloned.cells[selfIdx].r0]) {
+            cloned.rowTracks[cloned.cells[selfIdx].r0] = {
+              ...cloned.rowTracks[cloned.cells[selfIdx].r0],
+              weight: 0,
+              fixedPx: rowSpec.fixedPx,
+              minPx: rowSpec.minPx,
+              lockedIntrinsic: rowSpec.lockedIntrinsic,
+              discreteSizes: rowSpec.discreteSizes,
+              activeDiscreteIdx: rowSpec.activeDiscreteIdx,
+              ownerPanelId: draggedPanel.id,
+            };
+          }
           inserted = cloned;
         }
       }
@@ -603,13 +696,18 @@ export class WorkspaceEngine {
       const safeStartIdx = Math.max(0, Math.min(maxCross - 1, zone.startIdx));
       const safeEndIdx = Math.max(safeStartIdx + 1, Math.min(maxCross, zone.endIdx));
 
-      inserted = insertPanelIntoSeamGrid(hostGrid, draggedPanel.id, {
-        axis: zone.axis,
-        lineIdx: safeLineIdx,
-        side: zone.side,
-        startIdx: safeStartIdx,
-        endIdx: safeEndIdx,
-      });
+      inserted = insertPanelIntoSeamGrid(
+        hostGrid,
+        draggedPanel.id,
+        {
+          axis: zone.axis,
+          lineIdx: safeLineIdx,
+          side: zone.side,
+          startIdx: safeStartIdx,
+          endIdx: safeEndIdx,
+        },
+        { panelDescriptor: draggedPanel, hostPanelDescriptor: hostPanel }
+      );
     }
     if (!inserted) return null;
 
@@ -689,11 +787,72 @@ export class WorkspaceEngine {
   ): SeamGrid | null {
     const current = this.seamGrids[containerId];
     if (!current) return null;
-    const next = resizeSeamTrackWithCascade(current, trackType, seamIdx, deltaPx, totalAxisPx, defaultMinPx);
+    // Dynamically refresh any child `window` minPx on this grid before pushing divider
+    const adjusted = this.applyWindowMinsToGrid(containerId, current);
+    const next = resizeSeamTrackWithCascade(adjusted, trackType, seamIdx, deltaPx, totalAxisPx, defaultMinPx);
     if (next === current) return current;
     this.seamGrids = { ...this.seamGrids, [containerId]: next };
     this.notify();
     return next;
+  }
+
+  private applyWindowMinsToGrid(containerId: string, grid: SeamGrid): SeamGrid {
+    const next = cloneSeamGrid(grid);
+    let dirty = false;
+    for (const cell of next.cells) {
+      if (cell.kind !== 'panel' || !cell.panelId) continue;
+      const child = this.panels.find((p) => p.id === cell.panelId);
+      if (child?.variant !== 'window') continue;
+      const childGrid = this.seamGrids[child.id];
+      const grandChildren = this.panels.filter((p) => p.parentId === child.id && p.zone !== 'floating');
+      const solved = computeWindowMinSize(childGrid, grandChildren, this.seamGrids);
+      if (cell.c1 - cell.c0 === 1 && next.colTracks[cell.c0] && next.colTracks[cell.c0].minPx !== solved.minWidth) {
+        next.colTracks[cell.c0].minPx = solved.minWidth;
+        dirty = true;
+      }
+      if (cell.r1 - cell.r0 === 1 && next.rowTracks[cell.r0] && next.rowTracks[cell.r0].minPx !== solved.minHeight) {
+        next.rowTracks[cell.r0].minPx = solved.minHeight;
+        dirty = true;
+      }
+    }
+    return dirty ? next : grid;
+  }
+
+  /**
+   * Updates an intrinsic/discrete docked panel size (e.g. Photoshop Tools 1-col <-> 2-col).
+   */
+  public setDockedPanelSize(panelId: string, widthPx?: number, heightPx?: number): Record<string, SeamGrid> | null {
+    const panel = this.panels.find((p) => p.id === panelId);
+    if (!panel?.parentId) return null;
+    const hostGrid = this.seamGrids[panel.parentId];
+    if (!hostGrid) return null;
+    const nextGrid = setSeamPanelFixedSize(hostGrid, panelId, widthPx, heightPx);
+    if (nextGrid === hostGrid) return null;
+    this.seamGrids = { ...this.seamGrids, [panel.parentId]: nextGrid };
+    this.notify();
+    return this.seamGrids;
+  }
+
+  /**
+   * Toggles Deep Collapse on a docked panel's SeamGrid track, reclaiming flex space for siblings.
+   */
+  public setDockedPanelCollapsed(
+    panelId: string,
+    collapsed: boolean,
+    axis: 'horizontal' | 'vertical' = 'vertical',
+    railPx = DEFAULT_DEEP_COLLAPSE_RAIL_PX
+  ): Record<string, SeamGrid> | null {
+    const panel = this.panels.find((p) => p.id === panelId);
+    if (!panel?.parentId) return null;
+    const hostGrid = this.seamGrids[panel.parentId];
+    if (!hostGrid) return null;
+    const nextGrid = collapsed
+      ? collapseSeamCell(hostGrid, panelId, axis, railPx)
+      : expandSeamCell(hostGrid, panelId);
+    if (nextGrid === hostGrid) return null;
+    this.seamGrids = { ...this.seamGrids, [panel.parentId]: nextGrid };
+    this.notify();
+    return this.seamGrids;
   }
 
   /**

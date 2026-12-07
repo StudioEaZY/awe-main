@@ -113,9 +113,100 @@ export function createClassicIdeLayoutEngine(
     ...options.dropPolicy,
   };
 
+  function renderClassicShell(
+    containerId: string,
+    typedChildren: Panel[],
+    hasSubheaderRow: boolean,
+    renderSubheaderCell: (() => any) | undefined,
+    callbacks: LayoutContainerRenderProps['callbacks']
+  ) {
+    const topPanels = typedChildren.filter((p) => p.zone === 'top');
+    const leftPanels = typedChildren.filter((p) => p.zone === 'left');
+    const rightPanels = typedChildren.filter((p) => p.zone === 'right');
+    const bottomPanels = typedChildren.filter((p) => p.zone === 'bottom');
+    const centerPanels = typedChildren.filter(
+      (p) => p.zone !== 'top' && p.zone !== 'left' && p.zone !== 'right' && p.zone !== 'bottom'
+    );
+
+    const renderSlot = (child: Panel) => (
+      <div key={child.id} className="flex-1 min-w-0 min-h-0 flex">
+        <PanelWrapper
+          panel={child}
+          onClose={callbacks.onClose}
+          onUndock={callbacks.onUndock}
+          onToggleFullScreen={callbacks.onToggleFullScreen}
+          onToggleCollapse={callbacks.onToggleCollapse}
+          onPopout={callbacks.onPopout}
+          onDragStart={callbacks.onDragStart}
+        />
+      </div>
+    );
+
+    return (
+      <div
+        data-role="classic-ide-shell"
+        data-panel-id={containerId}
+        className="flex-1 w-full h-full min-w-0 min-h-0 flex flex-col bg-neutral-200/40 dark:bg-neutral-900/50"
+      >
+        {hasSubheaderRow && renderSubheaderCell && (
+          <div className="h-8 shrink-0 w-full">{renderSubheaderCell()}</div>
+        )}
+
+        {topPanels.length > 0 && (
+          <div
+            style={{ height: `${rails.topHeight}px` }}
+            className="shrink-0 w-full flex gap-0.5 border-b border-neutral-300 dark:border-neutral-800"
+          >
+            {topPanels.map(renderSlot)}
+          </div>
+        )}
+
+        <div className="flex-1 min-w-0 min-h-0 flex gap-0.5">
+          {leftPanels.length > 0 && (
+            <div
+              style={{ width: `${rails.leftWidth}px` }}
+              className="shrink-0 h-full flex flex-col gap-0.5 border-r border-neutral-300 dark:border-neutral-800"
+            >
+              {leftPanels.map(renderSlot)}
+            </div>
+          )}
+
+          <div className="flex-1 min-w-0 min-h-0 flex gap-0.5">
+            {centerPanels.length > 0 ? (
+              centerPanels.map(renderSlot)
+            ) : (
+              <div className="flex-1 w-full h-full flex items-center justify-center text-xs font-mono text-neutral-500/70 select-none pointer-events-none">
+                Classic IDE Center Deck
+              </div>
+            )}
+          </div>
+
+          {rightPanels.length > 0 && (
+            <div
+              style={{ width: `${rails.rightWidth}px` }}
+              className="shrink-0 h-full flex flex-col gap-0.5 border-l border-neutral-300 dark:border-neutral-800"
+            >
+              {rightPanels.map(renderSlot)}
+            </div>
+          )}
+        </div>
+
+        {bottomPanels.length > 0 && (
+          <div
+            style={{ height: `${rails.bottomHeight}px` }}
+            className="shrink-0 w-full flex gap-0.5 border-t border-neutral-300 dark:border-neutral-800"
+          >
+            {bottomPanels.map(renderSlot)}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return {
     id: 'awe.engine.classic-ide',
     name: 'Classic IDE (Standalone Zero-SeamGrid)',
+    defaultVisualizerIds: ['awe.viz.compass-dock'],
 
     getState() {
       return {
@@ -304,6 +395,13 @@ export function createClassicIdeLayoutEngine(
       computedDropTargets = zones;
     },
 
+    renderRoot(props: LayoutContainerRenderProps) {
+      const docked = (props.panels as Panel[]).filter(
+        (p) => !p.parentId && p.zone !== 'floating' && p.variant !== 'app-frame' && p.type !== 'app-frame'
+      );
+      return renderClassicShell(props.containerId, docked, props.hasSubheaderRow, props.renderSubheaderCell, props.callbacks);
+    },
+
     renderContainer(props: LayoutContainerRenderProps) {
       const {
         containerId,
@@ -319,88 +417,7 @@ export function createClassicIdeLayoutEngine(
         return null;
       }
 
-      const typedChildren = childPanels as Panel[];
-      const topPanels = typedChildren.filter((p) => p.zone === 'top');
-      const leftPanels = typedChildren.filter((p) => p.zone === 'left');
-      const rightPanels = typedChildren.filter((p) => p.zone === 'right');
-      const bottomPanels = typedChildren.filter((p) => p.zone === 'bottom');
-      const centerPanels = typedChildren.filter(
-        (p) => p.zone !== 'top' && p.zone !== 'left' && p.zone !== 'right' && p.zone !== 'bottom'
-      );
-
-      const renderSlot = (child: Panel) => (
-        <div key={child.id} className="flex-1 min-w-0 min-h-0 flex">
-          <PanelWrapper
-            panel={child}
-            onClose={callbacks.onClose}
-            onUndock={callbacks.onUndock}
-            onToggleFullScreen={callbacks.onToggleFullScreen}
-            onToggleCollapse={callbacks.onToggleCollapse}
-            onPopout={callbacks.onPopout}
-            onDragStart={callbacks.onDragStart}
-          />
-        </div>
-      );
-
-      return (
-        <div
-          data-role="classic-ide-shell"
-          data-panel-id={containerId}
-          className="flex-1 w-full h-full min-w-0 min-h-0 flex flex-col bg-neutral-200/40 dark:bg-neutral-900/50"
-        >
-          {hasSubheaderRow && renderSubheaderCell && (
-            <div className="h-8 shrink-0 w-full">{renderSubheaderCell()}</div>
-          )}
-
-          {topPanels.length > 0 && (
-            <div
-              style={{ height: `${rails.topHeight}px` }}
-              className="shrink-0 w-full flex gap-0.5 border-b border-neutral-300 dark:border-neutral-800"
-            >
-              {topPanels.map(renderSlot)}
-            </div>
-          )}
-
-          <div className="flex-1 min-w-0 min-h-0 flex gap-0.5">
-            {leftPanels.length > 0 && (
-              <div
-                style={{ width: `${rails.leftWidth}px` }}
-                className="shrink-0 h-full flex flex-col gap-0.5 border-r border-neutral-300 dark:border-neutral-800"
-              >
-                {leftPanels.map(renderSlot)}
-              </div>
-            )}
-
-            <div className="flex-1 min-w-0 min-h-0 flex gap-0.5">
-              {centerPanels.length > 0 ? (
-                centerPanels.map(renderSlot)
-              ) : (
-                <div className="flex-1 w-full h-full flex items-center justify-center text-xs font-mono text-neutral-500/70 select-none pointer-events-none">
-                  Classic IDE Center Deck
-                </div>
-              )}
-            </div>
-
-            {rightPanels.length > 0 && (
-              <div
-                style={{ width: `${rails.rightWidth}px` }}
-                className="shrink-0 h-full flex flex-col gap-0.5 border-l border-neutral-300 dark:border-neutral-800"
-              >
-                {rightPanels.map(renderSlot)}
-              </div>
-            )}
-          </div>
-
-          {bottomPanels.length > 0 && (
-            <div
-              style={{ height: `${rails.bottomHeight}px` }}
-              className="shrink-0 w-full flex gap-0.5 border-t border-neutral-300 dark:border-neutral-800"
-            >
-              {bottomPanels.map(renderSlot)}
-            </div>
-          )}
-        </div>
-      );
+      return renderClassicShell(containerId, childPanels as Panel[], hasSubheaderRow, renderSubheaderCell, callbacks);
     },
   };
 }

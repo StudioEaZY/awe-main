@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { Panel } from '../../../toolkit/types';
 import PanelWrapper from '../../../toolkit/PanelWrapper';
 import { useWorkspace } from '../../../toolkit/WorkspaceContext';
-import { ZoningComponentProps } from '../../zoning/types';
 import { FlaskConical, Sparkles, Wrench } from 'lucide-react';
 
 /**
@@ -21,7 +20,15 @@ function isRootLayoutCandidate(panel: Panel): boolean {
  * 
  * Extension Incubation Path: /src/toolkit-extended/experiments/
  */
-export default function ExperimentalZoningLab(props: ZoningComponentProps) {
+export default function ExperimentalZoningLab(props: {
+  panels: Panel[];
+  onClosePanel?: (id: string) => void;
+  onUndockPanel?: (id: string) => void;
+  onToggleFullScreen?: (id: string) => void;
+  onToggleCollapse?: (id: string) => void;
+  onPopout?: (id: string) => void;
+  onPanelDragStart?: (e: any, panel: Panel) => void;
+}) {
   const { actions } = useWorkspace();
   const [labMode, setLabMode] = useState<'standard' | 'wireframe' | 'metrics'>('standard');
   const [showOverlay, setShowOverlay] = useState(false);

@@ -26,6 +26,7 @@ import {
   hitTestSeamZones,
 } from './engine/seamZoneEngine';
 import { WorkspaceEngine } from './engine/workspaceEngine';
+import { getGlobalSeamProfileRegistry } from './engine/seamProfiles';
 import { SeamGridRenderer, measureSeamGridTracks } from './SeamGridRenderer';
 import type { Panel } from './types';
 
@@ -54,6 +55,14 @@ export function createSeamLayoutEngine(options: SeamLayoutEngineOptions = {}): L
   return {
     id: 'awe.engine.seam-grid',
     name: 'SeamGrid (Non-Guillotine 2D Track-Grid)',
+    defaultVisualizerIds: ['awe.viz.seam-bands'],
+
+    getPreferredVisualizerIds(profileId: string) {
+      const profile = getGlobalSeamProfileRegistry().get(profileId);
+      return profile?.preferredVisualizerId
+        ? [profile.preferredVisualizerId]
+        : ['awe.viz.seam-bands'];
+    },
 
     getState() {
       const snap = engine.getSnapshot();
@@ -215,6 +224,14 @@ export function createSeamLayoutEngine(options: SeamLayoutEngineOptions = {}): L
 
     resizeTrack(containerId, trackType, seamIdx, deltaPx, totalAxisPx) {
       return engine.resizeSeamTrack(containerId, trackType, seamIdx, deltaPx, totalAxisPx);
+    },
+
+    setDockedPanelSize(panelId, widthPx, heightPx) {
+      return engine.setDockedPanelSize(panelId, widthPx, heightPx);
+    },
+
+    setDockedPanelCollapsed(panelId, collapsed, axis, railPx) {
+      return engine.setDockedPanelCollapsed(panelId, collapsed, axis, railPx);
     },
 
     setAppFrameSubheaderVisible(visible) {

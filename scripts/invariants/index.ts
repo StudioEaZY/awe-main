@@ -21,3 +21,4 @@ export { runSeamGridMathSuite } from './19a-seam-grid-math';
 export { runSeamZonesAndSerializationSuite } from './19b-seam-zones-and-serialization';
 export { runLifetimeAndDeferredResizeSuite } from './19c-lifetime-and-deferred-resize';
 export { runSeamProfilesAndRulesSuite } from './19d-seam-profiles-and-rules';
+export { runV2ArchitectureSuite } from './20-v2-architecture';

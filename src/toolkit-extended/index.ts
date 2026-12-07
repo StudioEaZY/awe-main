@@ -12,7 +12,6 @@ export * from './commandUtils';
 export * from './TabManager';
 export * from './SubmenuPaletteBody';
 export * from './ContextMenuRegistry';
-export * from './zoning';
 export * from './touch-mode';
 export * from './persistence/LocalStoragePersistenceAdapter';
 export * from './popout/PopoutPanelContainer';
@@ -23,12 +22,15 @@ export * from './circle-panel/RadialDialCollapse';
 export * from './useCommandDispatcher';
 export * from './context/ActiveContextStore';
 export * from './actions/ActionTargetRegistry';
-export * from './history/TransactionHistoryStore';
+export * from './history';
+export * from './presets';
+export * from './templates';
 export * from './adapters/CommandAdapters';
 export * from './headers';
 export * from './animations';
 export * from './visualizers';
 export * from './engines';
+export * from './modules';
 
 // Opt-in Developer Labs & Diagnostics Subsystem (@internal / @experimental)
 export * as labs from './labs';

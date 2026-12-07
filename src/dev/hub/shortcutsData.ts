@@ -50,6 +50,22 @@ export const SHORTCUTS_DATA: readonly ShortcutItem[] = [
     description: 'Flushes runtime mutations and restores the factory default layout snapshot without reloading the page.' 
   },
   { 
+    id: 'undo', 
+    name: 'Undo Workspace Action', 
+    category: 'global', 
+    shortcut: 'Ctrl + Z', 
+    action: 'Undo Layout / Body Change', 
+    description: 'Reverts the latest panel move, dock, track resize, collapse, or body customization transaction.' 
+  },
+  { 
+    id: 'redo', 
+    name: 'Redo Workspace Action', 
+    category: 'global', 
+    shortcut: 'Ctrl + Shift + Z', 
+    action: 'Redo Layout / Body Change', 
+    description: 'Reapplies the previously undone workspace layout or panel body transaction.' 
+  },
+  { 
     id: 'registry', 
     name: 'Registry Manager (Customize)', 
     category: 'global', 
@@ -88,6 +104,22 @@ export const SHORTCUTS_DATA: readonly ShortcutItem[] = [
     shortcut: 'Ctrl + Tab', 
     action: 'Maximize Viewport', 
     description: 'Toggles full-screen maximize for the currently focused Core panel over the workspace shell.' 
+  },
+  { 
+    id: 'collapse', 
+    name: 'Toggle Collapse Panel', 
+    category: 'global', 
+    shortcut: 'Alt + Z', 
+    action: 'Collapse / Expand Panel', 
+    description: 'Collapses or expands the focused panel while respecting tab-strip position and orientation (also Double-Click grip handle).' 
+  },
+  { 
+    id: 'deep-collapse', 
+    name: 'Deep Collapse to Slim Rail', 
+    category: 'global', 
+    shortcut: 'Alt + Shift + Z', 
+    action: 'Fold to 2x∞ Rail', 
+    description: 'Folds the focused panel (docked or floating) into a 16px slim rail and frees track space (also Shift + Double-Click grip handle).' 
   },
   { 
     id: 'escape', 

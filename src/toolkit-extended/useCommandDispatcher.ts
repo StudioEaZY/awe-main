@@ -95,6 +95,8 @@ export function formatShortcutFromEvent(e: KeyboardEvent): string {
  * 2. Scoped precedence: user override > focusPanel match > activeContext match > global fallback.
  * 3. Non-interfering: Only calls e.preventDefault() if a matching command exists and passes canExecute().
  */
+const handledKeyEvents = new WeakSet<KeyboardEvent>();
+
 export function useCommandDispatcher(options: UseCommandDispatcherOptions = {}): void {
   const { enabled = true, focusedPanelId, filter, historyAdapter, clipboardAdapter } = options;
 
@@ -109,6 +111,11 @@ export function useCommandDispatcher(options: UseCommandDispatcherOptions = {}):
     if (!enabled) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      // Prevent duplicate execution if multiple AppFrame/shell dispatchers are mounted
+      if (handledKeyEvents.has(e)) {
+        return;
+      }
+
       // 1. Invariant 1: Always yield to native text inputs
       if (isTextInput(e.target)) {
         return;
@@ -130,12 +137,14 @@ export function useCommandDispatcher(options: UseCommandDispatcherOptions = {}):
       if (hist) {
         if (shortcut === 'Ctrl+Z') {
           if (!hist.canUndo || hist.canUndo()) {
+            handledKeyEvents.add(e);
             e.preventDefault();
             hist.undo();
             return;
           }
         } else if (shortcut === 'Ctrl+Shift+Z' || shortcut === 'Ctrl+Y') {
           if (!hist.canRedo || hist.canRedo()) {
+            handledKeyEvents.add(e);
             e.preventDefault();
             hist.redo();
             return;
@@ -147,18 +156,21 @@ export function useCommandDispatcher(options: UseCommandDispatcherOptions = {}):
       if (clip) {
         if (shortcut === 'Ctrl+X') {
           if (!clip.canCut || clip.canCut()) {
+            handledKeyEvents.add(e);
             e.preventDefault();
             clip.cut?.();
             return;
           }
         } else if (shortcut === 'Ctrl+C') {
           if (!clip.canCopy || clip.canCopy()) {
+            handledKeyEvents.add(e);
             e.preventDefault();
             clip.copy?.();
             return;
           }
         } else if (shortcut === 'Ctrl+V') {
           if (!clip.canPaste || clip.canPaste()) {
+            handledKeyEvents.add(e);
             e.preventDefault();
             clip.paste?.();
             return;
@@ -222,7 +234,8 @@ export function useCommandDispatcher(options: UseCommandDispatcherOptions = {}):
         return; // Guard returned false, yield to browser
       }
 
-      // Handled! Prevent default and execute
+      // Handled! Mark event processed, prevent default, and execute
+      handledKeyEvents.add(e);
       e.preventDefault();
       if (cmd.handler) {
         cmd.handler(resolvedCtx);

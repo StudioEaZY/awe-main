@@ -1,4 +1,4 @@
-import { CommandDef, globalCommandRegistry } from '../toolkit/CommandRegistry';
+import { CommandDef, globalCommandRegistry, isProtectedAppFramePanel } from '../toolkit/CommandRegistry';
 
 /**
  * Core System & Workspace Commands (AWE Native)
@@ -48,6 +48,28 @@ export const WORKSPACE_COMMANDS: CommandDef[] = [
     type: 'Command',
     icon: 'fullscreen',
   },
+  {
+    id: 'awe.history.undo',
+    aliases: ['cmd:workspace-undo'],
+    name: 'Undo Workspace Action',
+    information: 'Undoes the most recent panel layout, docking, resize, or body customization change',
+    shortcut: 'Ctrl+Z',
+    plugin: 'Workspace',
+    section: 'Workspace',
+    type: 'Command',
+    icon: 'undo',
+  },
+  {
+    id: 'awe.history.redo',
+    aliases: ['cmd:workspace-redo'],
+    name: 'Redo Workspace Action',
+    information: 'Redoes the previously undone panel layout or body customization change',
+    shortcut: 'Ctrl+Shift+Z',
+    plugin: 'Workspace',
+    section: 'Workspace',
+    type: 'Command',
+    icon: 'redo',
+  },
 ];
 
 /**
@@ -66,6 +88,30 @@ export const PANEL_CONTROL_COMMANDS: CommandDef[] = [
     icon: 'minimize',
   },
   {
+    id: 'awe.panel.collapse',
+    aliases: ['cmd:panel-collapse'],
+    name: 'Toggle Collapse Panel',
+    information: 'Collapses or expands the active panel while respecting tab-strip position and orientation',
+    shortcut: 'Alt+Z',
+    plugin: 'Workspace',
+    section: 'Panel Controls',
+    type: 'Command',
+    icon: 'minimize',
+    canExecute: (ctx) => !isProtectedAppFramePanel(ctx.activePanel),
+  },
+  {
+    id: 'awe.panel.deepCollapse',
+    aliases: ['cmd:panel-deep-collapse'],
+    name: 'Toggle Deep Collapse Rail',
+    information: 'Folds a docked or floating panel into a slim 2x∞ rail, returning freed flex space to siblings',
+    shortcut: 'Alt+Shift+Z',
+    plugin: 'Workspace',
+    section: 'Panel Controls',
+    type: 'Command',
+    icon: 'minimize',
+    canExecute: (ctx) => !isProtectedAppFramePanel(ctx.activePanel),
+  },
+  {
     id: 'awe.panel.maximize',
     aliases: ['cmd:panel-maximize'],
     name: 'Maximize Panel',
@@ -74,6 +120,7 @@ export const PANEL_CONTROL_COMMANDS: CommandDef[] = [
     section: 'Panel Controls',
     type: 'Command',
     icon: 'maximize',
+    canExecute: (ctx) => !isProtectedAppFramePanel(ctx.activePanel),
   },
   {
     id: 'awe.panel.float',
@@ -84,7 +131,7 @@ export const PANEL_CONTROL_COMMANDS: CommandDef[] = [
     section: 'Panel Controls',
     type: 'Command',
     icon: 'window',
-    canExecute: (ctx) => ctx.activePanel?.variant !== 'app-frame',
+    canExecute: (ctx) => !isProtectedAppFramePanel(ctx.activePanel),
   },
   {
     id: 'awe.panel.dock',
@@ -105,7 +152,7 @@ export const PANEL_CONTROL_COMMANDS: CommandDef[] = [
     section: 'Panel Controls',
     type: 'Command',
     icon: 'close',
-    canExecute: (ctx) => ctx.activePanel?.variant !== 'app-frame',
+    canExecute: (ctx) => !isProtectedAppFramePanel(ctx.activePanel),
   },
   {
     id: 'awe.panel.duplicate',
@@ -250,7 +297,7 @@ export const PANEL_CONTROL_COMMANDS: CommandDef[] = [
     section: 'Panel Controls',
     type: 'Command',
     icon: 'popout',
-    canExecute: (ctx) => ctx.activePanel?.variant !== 'app-frame',
+    canExecute: (ctx) => !isProtectedAppFramePanel(ctx.activePanel),
   },
   {
     id: 'awe.panel.restore',

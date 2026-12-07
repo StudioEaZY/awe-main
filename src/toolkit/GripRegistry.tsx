@@ -1,7 +1,15 @@
 import React from 'react';
 import { Panel, PanelVariant } from './types';
 
-export type PanelGripType = 'dots-2x3' | 'dots-3x3' | 'full-width' | 'hamburger' | (string & {});
+export type PanelGripType =
+  | 'dots-2x3'
+  | 'dots-3x3'
+  | 'dots-2x20'
+  | 'dots-2x-inf'
+  | 'pill-line'
+  | 'full-width'
+  | 'hamburger'
+  | (string & {});
 
 export interface GripRenderProps {
   panel: Panel;
@@ -196,6 +204,87 @@ export class GripRegistry {
         );
       },
     });
+
+    this.register({
+      id: 'dots-2x20',
+      name: 'SeamCluster 2x20 Matrix',
+      description: 'Tactile 2-row by 20-column dot grid handle for SeamClusters and slim grips',
+      render: ({ orientation }) => {
+        const isVertical = orientation === 'vertical';
+        const dots = Array.from({ length: 20 });
+        return (
+          <svg
+            width={isVertical ? 8 : 78}
+            height={isVertical ? 78 : 8}
+            viewBox={isVertical ? '0 0 8 80' : '0 0 80 8'}
+            fill="currentColor"
+            className="shrink-0 opacity-75 group-hover:opacity-100 select-none"
+          >
+            {dots.map((_, idx) => {
+              const p = 2 + idx * 4;
+              return isVertical ? (
+                <React.Fragment key={idx}>
+                  <circle cx="2.5" cy={p} r="0.95" />
+                  <circle cx="5.5" cy={p} r="0.95" />
+                </React.Fragment>
+              ) : (
+                <React.Fragment key={idx}>
+                  <circle cx={p} cy="2.5" r="0.95" />
+                  <circle cx={p} cy="5.5" r="0.95" />
+                </React.Fragment>
+              );
+            })}
+          </svg>
+        );
+      },
+    });
+
+    this.register({
+      id: 'dots-2x-inf',
+      name: 'Infinite 2x∞ Rail Matrix',
+      description: 'Repeating full-width / full-height 2-row dot grid for Deep Collapse rails',
+      render: ({ orientation, dotSize = 2, dotGap = 4 }) => {
+        const isVertical = orientation === 'vertical';
+        const unit = dotSize + dotGap;
+        if (isVertical) {
+          return (
+            <svg width="10" height="100%" className="w-2.5 h-full opacity-75 group-hover:opacity-100 select-none">
+              <defs>
+                <pattern id="awe-dots-2xinf-v" width="10" height={unit} patternUnits="userSpaceOnUse">
+                  <circle cx="3" cy={unit / 2} r={dotSize / 2} fill="currentColor" />
+                  <circle cx="7" cy={unit / 2} r={dotSize / 2} fill="currentColor" />
+                </pattern>
+              </defs>
+              <rect width="10" height="100%" fill="url(#awe-dots-2xinf-v)" />
+            </svg>
+          );
+        }
+        return (
+          <svg width="100%" height="10" className="w-full h-2.5 opacity-75 group-hover:opacity-100 select-none">
+            <defs>
+              <pattern id="awe-dots-2xinf-h" width={unit} height="10" patternUnits="userSpaceOnUse">
+                <circle cx={unit / 2} cy="3" r={dotSize / 2} fill="currentColor" />
+                <circle cx={unit / 2} cy="7" r={dotSize / 2} fill="currentColor" />
+              </pattern>
+            </defs>
+            <rect width="100%" height="10" fill="url(#awe-dots-2xinf-h)" />
+          </svg>
+        );
+      },
+    });
+
+    this.register({
+      id: 'pill-line',
+      name: 'Minimal Pill Line',
+      description: 'Minimalist centered bar grip',
+      render: ({ orientation }) => (
+        <span
+          className={`rounded-full bg-current opacity-60 group-hover:opacity-95 ${
+            orientation === 'vertical' ? 'w-1 h-8' : 'w-8 h-1'
+          }`}
+        />
+      ),
+    });
   }
 
   /**
@@ -204,12 +293,14 @@ export class GripRegistry {
    * - window: full-width
    * - core: dots-3x3 (9-dot 3x3 matrix)
    * - app-frame: dots-2x3
+   * - seam-cluster: dots-2x20
    */
   resetDefaults() {
     this.variantMap.set('standard', 'dots-2x3');
     this.variantMap.set('window', 'full-width');
     this.variantMap.set('core', 'dots-3x3');
     this.variantMap.set('app-frame', 'dots-2x3');
+    this.variantMap.set('seam-cluster' as PanelVariant, 'dots-2x20');
   }
 
   /**
@@ -252,6 +343,9 @@ export class GripRegistry {
   resolveGripId(panel: Panel, explicitType?: PanelGripType, isEazy = false): PanelGripType {
     if (explicitType) return explicitType;
     if (panel.state?.gripType) return panel.state.gripType as PanelGripType;
+    if (panel.state?.isSeamCluster) {
+      return this.variantMap.get('seam-cluster' as PanelVariant) || 'dots-2x20';
+    }
 
     // Check if panel is a stacked container and inspect active tab
     let variant: PanelVariant = panel.variant || 'core';

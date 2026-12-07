@@ -1,14 +1,11 @@
 import React, { useRef, useState, useMemo, useEffect } from "react";
 import { Panel } from "./types";
-import {
-  Maximize2,
-  Minimize2,
-  X,
-  Anchor,
-  CornerRightDown,
-  ExternalLink,
-  Maximize,
-} from "lucide-react";
+import { CoreIcon } from "./IconRegistry";
+import { globalGripRegistry } from "./GripRegistry";
+import { toLocalDelta, snapToDevicePixel } from "./dpi";
+import { globalShapeRegistry, resolveShapeClipPath } from "./ShapeRegistry";
+import { CollapseManager } from "./CollapseManager";
+import { globalCollapseVisualRegistry } from "./CollapseVisualRegistry";
 import { useWorkspace, PanelContext } from "./WorkspaceContext";
 import { globalPanelRegistry } from "./PanelRegistry";
 import { PanelHeaderComponent, UpperHeader } from "./PanelHeaders";
@@ -35,7 +32,7 @@ interface FloatingWindowProps {
   ) => void;
   onDock: (id: string, zone: "left" | "right" | "bottom" | "center") => void;
   onToggleFullScreen?: (id: string) => void;
-  onToggleCollapse?: (id: string) => void;
+  onToggleCollapse?: (id: string, opts?: { deep?: boolean }) => void;
   onPopout?: (id: string, width?: number, height?: number) => void;
   onDragStart?: (e: PanelDragEvent, panel: Panel) => void;
   onArmDock?: (panel: Panel | null) => void;
@@ -175,8 +172,13 @@ export default function FloatingWindow({
         return;
       }
 
-      const dx = e.clientX - s.dragStartX;
-      const dy = e.clientY - s.dragStartY;
+      const localDelta = toLocalDelta(
+        e.clientX - s.dragStartX,
+        e.clientY - s.dragStartY,
+        windowRef.current?.offsetParent as HTMLElement | null
+      );
+      const dx = snapToDevicePixel(localDelta.dx);
+      const dy = snapToDevicePixel(localDelta.dy);
 
       // Android Touch Slop: Do not initiate window drag until micro-wobble exceeds threshold
       if (!s.isSlopExceeded) {
@@ -209,8 +211,13 @@ export default function FloatingWindow({
     }
 
     if (s.resizeStartX !== 0 || s.resizeStartY !== 0) {
-      const dx = e.clientX - s.resizeStartX;
-      const dy = e.clientY - s.resizeStartY;
+      const localDelta = toLocalDelta(
+        e.clientX - s.resizeStartX,
+        e.clientY - s.resizeStartY,
+        windowRef.current?.offsetParent as HTMLElement | null
+      );
+      const dx = snapToDevicePixel(localDelta.dx);
+      const dy = snapToDevicePixel(localDelta.dy);
 
       // Android Touch Slop for resizing: ignore minor wobble on edge press
       if (!s.isSlopExceeded) {
@@ -232,20 +239,20 @@ export default function FloatingWindow({
         let newX = s.initialWinX;
         let newY = s.initialWinY;
 
-        const isCircle = Boolean(panel.state?.shape === 'circle' || panel.state?.isCircle);
-        const minW = panel.state?.minWidth ?? (isCircle ? 140 : panel.variant === 'core' ? 240 : 46);
-        const minH = panel.state?.minHeight ?? (isCircle ? 140 : panel.variant === 'core' ? 120 : 46);
+        const activeShape = globalShapeRegistry.resolve(panel);
+        const lockRatio = activeShape.lockAspectRatio;
+        const minW = panel.state?.minWidth ?? activeShape.minSize?.width ?? (panel.variant === 'core' ? 240 : 46);
+        const minH = panel.state?.minHeight ?? activeShape.minSize?.height ?? (panel.variant === 'core' ? 120 : 46);
 
-        if (isCircle) {
-          // Lock 1:1 aspect ratio during circular resize
+        if (typeof lockRatio === 'number' && lockRatio > 0) {
           if (s.isResizing.includes("right") || s.isResizing.includes("bottom")) {
             const delta = Math.max(s.isResizing.includes("right") ? dx : 0, s.isResizing.includes("bottom") ? dy : 0);
-            newW = Math.max(140, Math.min(600, s.initialW + delta));
-            newH = newW;
+            newW = Math.max(minW, Math.min(900, s.initialW + delta));
+            newH = Math.max(minH, Math.round(newW / lockRatio));
           } else if (s.isResizing.includes("left") || s.isResizing.includes("top")) {
             const delta = Math.max(s.isResizing.includes("left") ? -dx : 0, s.isResizing.includes("top") ? -dy : 0);
-            newW = Math.max(140, Math.min(600, s.initialW + delta));
-            newH = newW;
+            newW = Math.max(minW, Math.min(900, s.initialW + delta));
+            newH = Math.max(minH, Math.round(newW / lockRatio));
             newX = s.initialWinX + (s.initialW - newW);
             newY = s.initialWinY + (s.initialH - newH);
           }
@@ -537,27 +544,26 @@ export default function FloatingWindow({
     });
   };
 
-  // Core Panels and Group Window Panels never allow orientation changes by design.
-  // They are strictly locked to vertical column flexbox layout pointing up.
-  const isOrientationLocked = panel.variant === "core" || panel.variant === "window";
-  const effectiveOrientation = isOrientationLocked ? "col" : (panel.state?.orientation || "col");
+  // Core Panels and Group Window Panels lock body flexbox column orientation,
+  // while supporting 4-side tab strips (and 4-side handle locations for windows).
+  const isBodyOrientationLocked = panel.variant === "core" || panel.variant === "window";
+  const effectiveOrientation = isBodyOrientationLocked ? "col" : (panel.state?.orientation || "col");
 
-  const tabPosition = isOrientationLocked
-    ? (panel.state?.tabPosition === "bottom" ? "bottom" : "top")
-    : panel.state?.tabPosition || (effectiveOrientation === "row" ? "left" : "top");
+  const tabPosition =
+    panel.state?.tabPosition || (!isBodyOrientationLocked && effectiveOrientation === "row" ? "left" : "top");
 
-  const handleLocation = isOrientationLocked
-    ? (panel.state?.handleLocation === "bottom" ? "bottom" : "top")
-    : panel.state?.handleLocation || "top";
+  const handleLocation = panel.state?.handleLocation || "top";
 
-  const isVerticalTab = !isOrientationLocked && (tabPosition === "left" || tabPosition === "right");
-  const isVerticalHandle = !isOrientationLocked && (handleLocation === "left" || handleLocation === "right");
-  const isSide = !isOrientationLocked && (isVerticalTab || isVerticalHandle || effectiveOrientation === "row");
+  const isVerticalTab = tabPosition === "left" || tabPosition === "right";
+  const isVerticalHandle =
+    panel.variant === "window"
+      ? handleLocation === "left" || handleLocation === "right"
+      : !isBodyOrientationLocked && (handleLocation === "left" || handleLocation === "right");
+  const isSide = isVerticalTab || isVerticalHandle || (!isBodyOrientationLocked && effectiveOrientation === "row");
   const headerLayout = isSide ? "row" : "col";
 
-  const containerFlexDirection: React.CSSProperties["flexDirection"] = isOrientationLocked
-    ? (tabPosition === "bottom" || handleLocation === "bottom" ? "column-reverse" : "column")
-    : tabPosition === "left" || (panel.variant === "window" && handleLocation === "left") || (effectiveOrientation === "row" && tabPosition !== "right" && handleLocation !== "right")
+  const containerFlexDirection: React.CSSProperties["flexDirection"] =
+    tabPosition === "left" || (panel.variant === "window" && handleLocation === "left") || (!isBodyOrientationLocked && effectiveOrientation === "row" && tabPosition !== "right" && handleLocation !== "right")
       ? "row"
       : tabPosition === "right" || (panel.variant === "window" && handleLocation === "right")
         ? "row-reverse"
@@ -565,11 +571,8 @@ export default function FloatingWindow({
           ? "column-reverse"
           : "column";
 
-  const headerBorderClass = isOrientationLocked
-    ? (tabPosition === "bottom" || handleLocation === "bottom"
-        ? "border-t border-neutral-200 dark:border-neutral-800 w-full"
-        : "w-full")
-    : tabPosition === "left" || (panel.variant === "window" && handleLocation === "left") || (effectiveOrientation === "row" && tabPosition !== "right" && handleLocation !== "right")
+  const headerBorderClass =
+    tabPosition === "left" || (panel.variant === "window" && handleLocation === "left") || (!isBodyOrientationLocked && effectiveOrientation === "row" && tabPosition !== "right" && handleLocation !== "right")
       ? "border-r border-neutral-200 dark:border-neutral-800 w-auto"
       : tabPosition === "right" || (panel.variant === "window" && handleLocation === "right")
         ? "border-l border-neutral-200 dark:border-neutral-800 w-auto"
@@ -577,8 +580,11 @@ export default function FloatingWindow({
           ? "border-t border-neutral-200 dark:border-neutral-800 w-full"
           : "w-full";
 
-  const isCircle = Boolean(panel.state?.shape === 'circle' || panel.state?.isCircle);
-  const isCoreRole = !isCircle && !isSeamCluster && panel.variant === 'core';
+  const shapeAdapter = globalShapeRegistry.resolve(panel);
+  const useCustomShape = globalShapeRegistry.shouldUseCustomShapeLayout(panel, true);
+  const disableShapeChrome = Boolean(useCustomShape && shapeAdapter.disableStandardFrameChrome);
+  const disableShapeResizeEdges = Boolean(useCustomShape && shapeAdapter.disableStandardResizeEdges);
+  const isCoreRole = !disableShapeChrome && !isSeamCluster && panel.variant === 'core';
 
   const renderFloatingHeaderStrip = () => (
     <div
@@ -597,6 +603,7 @@ export default function FloatingWindow({
         onDock={onDock}
         onToggleFullScreen={onToggleFullScreen}
         onPopout={onPopout}
+        onToggleCollapse={onToggleCollapse}
         toggleCollapse={toggleCollapse}
         onClose={onClose}
         onSelectTab={handleSelectTab}
@@ -669,7 +676,7 @@ export default function FloatingWindow({
           childPanels={childPanels}
           draggedPanel={draggedPanel}
           hideOriginalContent={hideOriginalContent}
-          headerLayout={isOrientationLocked ? 'col' : (panel.state?.orientation === 'row' ? 'row' : 'col')}
+          headerLayout={headerLayout}
           isFloating={true}
           isFocused={isFocused}
           Component={Component}
@@ -688,7 +695,7 @@ export default function FloatingWindow({
       );
     }
 
-    if (!isCircle && layoutEngine?.renderContainer) {
+    if (!disableShapeChrome && layoutEngine?.renderContainer) {
       const isWindowRole = panel.variant === 'window';
       const renderedOwn = layoutEngine.renderContainer({
         containerId: panel.id,
@@ -757,13 +764,34 @@ export default function FloatingWindow({
     return bodyElement;
   };
 
-  const circleDiameter = isCircle ? Math.min(pos.width, pos.height) : undefined;
+  const lockedAspectRatio = useCustomShape ? shapeAdapter.lockAspectRatio : undefined;
+  const aspectLockedSpan =
+    typeof lockedAspectRatio === 'number' && lockedAspectRatio > 0
+      ? Math.min(pos.width, pos.height)
+      : undefined;
+  const effectiveW = aspectLockedSpan ?? pos.width;
+  const effectiveH = aspectLockedSpan ? Math.round(aspectLockedSpan / lockedAspectRatio!) : pos.height;
+  const shapeClipPath =
+    useCustomShape && !disableShapeChrome
+      ? resolveShapeClipPath(shapeAdapter, { x: 0, y: 0, width: effectiveW, height: effectiveH }, panel.state?.shapeParams)
+      : undefined;
+
+  const isDeepCollapsed = Boolean(isCollapsed && panel.state?.isDeepCollapsed);
+  const collapseDims = isCollapsed ? CollapseManager.getDimensions(panel, pos) : null;
+  const collapseAxis = CollapseManager.resolveCollapseAxis(panel);
+  const isSideCollapsed = Boolean(
+    isCollapsed &&
+    !isDeepCollapsed &&
+    (isSide || (panel.state?.orientation !== 'row' && collapseAxis === 'vertical' && (tabPosition === 'left' || tabPosition === 'right')))
+  );
 
   return (
     <PanelContext.Provider value={panelContextValue}>
       <div
         ref={windowRef}
         data-panel-id={panel.id}
+        data-awe-shape={shapeAdapter.id}
+        data-awe-collapsed={isDeepCollapsed ? 'deep' : isCollapsed ? 'normal' : undefined}
         style={{
           position: "absolute",
           // Gesture Safety by Construction: During an active drag or resize,
@@ -778,41 +806,50 @@ export default function FloatingWindow({
           width:
             gestureActiveRef.current && windowRef.current
               ? windowRef.current.style.width
-              : isCircle
-                ? `${circleDiameter}px`
-                : isCollapsed &&
-                  panel.collapseMode === "icon-only" &&
-                  panel.collapsedSize
-                  ? `${panel.collapsedSize}px`
-                  : `${pos.width}px`,
+              : isDeepCollapsed && collapseDims
+                ? typeof collapseDims.width === "number" ? `${collapseDims.width}px` : collapseDims.width
+                : isSideCollapsed
+                  ? "28px"
+                  : aspectLockedSpan !== undefined
+                    ? `${effectiveW}px`
+                    : `${pos.width}px`,
           height:
             gestureActiveRef.current && windowRef.current
               ? windowRef.current.style.height
-              : isCircle
-                ? `${circleDiameter}px`
-                : isCollapsed && panel.collapseMode === "icon-only"
+              : isDeepCollapsed && collapseDims
+                ? typeof collapseDims.height === "number" ? `${collapseDims.height}px` : collapseDims.height
+                : isSideCollapsed
                   ? `${pos.height}px`
-                  : isCollapsed && panel.collapseMode !== "icon-only"
+                  : isCollapsed
                     ? "auto"
-                    : `${pos.height}px`,
+                    : aspectLockedSpan !== undefined
+                      ? `${effectiveH}px`
+                      : `${pos.height}px`,
           zIndex: isArmed ? 820 : pos.zIndex,
           display:
             isCollapsed && panel.collapseMode === "hidden" ? "none" : "flex",
           flexDirection: "column",
+          clipPath: isDeepCollapsed ? undefined : shapeClipPath,
         }}
         className={`${
-          isCircle
-            ? "rounded-full border-0 shadow-none overflow-visible select-none bg-transparent"
+          disableShapeChrome
+            ? "border-0 shadow-none overflow-visible select-none bg-transparent"
             : "rounded-lg border shadow-xl overflow-visible select-none bg-white dark:bg-[#181818] border-neutral-300 dark:border-neutral-800"
         } ${
           isDragging
             ? "ring-2 ring-sky-500/50 pointer-events-none opacity-90"
             : ""
-        } ${isFocused && !isCircle ? "ring-1 ring-sky-500/60" : ""} ${
+        } ${isFocused && !disableShapeChrome ? "ring-1 ring-sky-500/60" : ""} ${
           isArmed ? "ring-2 ring-sky-400 pointer-events-none opacity-75" : ""
         }`}
         onPointerDownCapture={(e) => {
           const target = e.target as HTMLElement;
+          if (useCustomShape && shapeAdapter.containsPoint && windowRef.current) {
+            const rect = windowRef.current.getBoundingClientRect();
+            if (!shapeAdapter.containsPoint(e.clientX - rect.left, e.clientY - rect.top, { x: 0, y: 0, width: rect.width, height: rect.height }, panel.state?.shapeParams)) {
+              return;
+            }
+          }
           // Never start window move drag or focus churn if the target is or is inside a dock handle
           if (target.closest('[data-dock-handle="true"]')) return;
           focusPanel(panel.id);
@@ -824,28 +861,13 @@ export default function FloatingWindow({
           }
         }}
       >
-        {isCollapsed && panel.collapseMode === "icon-only" ? (
-          <div
-            onPointerDown={startDrag}
-            onMouseDown={startDrag}
-            className={`flex items-center justify-between p-1 bg-neutral-100 dark:bg-[#1c1c1c] border-b border-neutral-200 dark:border-neutral-800 shrink-0 cursor-move active:cursor-grabbing touch-none text-neutral-800 dark:text-neutral-200 rounded-t-lg ${isFocused ? "bg-neutral-200 dark:bg-[#222]" : ""} justify-center`}
-          >
-            <div className="flex gap-1 flex-col w-full items-center">
-              <div className="w-8 h-1 bg-neutral-300 dark:bg-neutral-600 rounded-full my-0.5 pointer-events-none" />
-              <button
-                onPointerDownCapture={(e) => e.stopPropagation()}
-                onClick={toggleCollapse}
-                title={isCollapsed ? `Expand ${panel.title || 'Panel'}` : `Minimize ${panel.title || 'Panel'}`}
-                className="window-control-btn p-1 mt-1 rounded hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100 transition-colors cursor-pointer flex-shrink-0"
-              >
-                {isCollapsed ? (
-                  <Maximize2 size={10} />
-                ) : (
-                  <Minimize2 size={10} />
-                )}
-              </button>
-            </div>
-          </div>
+        {isDeepCollapsed ? (
+          globalCollapseVisualRegistry.render({
+            panel,
+            axis: collapseAxis,
+            isDeep: true,
+            onRestore: () => toggleCollapse(),
+          })
         ) : isSeamCluster ? (
           <React.Fragment>
             {/* Compact Floating SeamCluster Move Handle Strip (never triggers dock zones) */}
@@ -853,10 +875,16 @@ export default function FloatingWindow({
               data-move-handle="true"
               onPointerDown={startDrag}
               onMouseDown={startDrag}
-              className="h-3.5 w-full shrink-0 bg-neutral-200/90 dark:bg-neutral-800/90 border-b border-neutral-300 dark:border-neutral-700 flex items-center justify-center cursor-move active:cursor-grabbing touch-none"
+              className="h-3.5 w-full shrink-0 bg-neutral-200/90 dark:bg-neutral-800/90 border-b border-neutral-300 dark:border-neutral-700 flex items-center justify-center cursor-move active:cursor-grabbing touch-none text-neutral-500 dark:text-neutral-400"
               title="Drag to move panel group"
             >
-              <span className="w-8 h-1 rounded-full bg-neutral-400/70 dark:bg-neutral-500/70 pointer-events-none" />
+              <span className="pointer-events-none flex items-center justify-center">
+                {globalGripRegistry.renderGrip(panel, {
+                  panel,
+                  explicitType: (panel.state?.gripType as string | undefined) || undefined,
+                  orientation: 'horizontal',
+                })}
+              </span>
             </div>
             <div className="flex-1 min-h-0 min-w-0 relative flex flex-col overflow-hidden rounded-b-lg">
               {renderInnerContent()}
@@ -864,7 +892,7 @@ export default function FloatingWindow({
           </React.Fragment>
         ) : (
           <React.Fragment>
-            {!isCircle && (
+            {!disableShapeChrome && (
               <UpperHeader
                 panel={panel}
                 isFloating={true}
@@ -880,19 +908,19 @@ export default function FloatingWindow({
             <div
               style={{
                 display: "flex",
-                flexDirection: isCircle ? "column" : containerFlexDirection,
+                flexDirection: disableShapeChrome ? "column" : containerFlexDirection,
                 flex: 1,
                 minHeight: 0,
                 minWidth: 0,
-                overflow: isCircle ? "visible" : "hidden",
-                alignItems: isCircle ? "center" : undefined,
-                justifyContent: isCircle ? "center" : undefined,
+                overflow: disableShapeChrome ? "visible" : "hidden",
+                alignItems: disableShapeChrome ? "center" : undefined,
+                justifyContent: disableShapeChrome ? "center" : undefined,
               }}
             >
-              {!isCircle && !isCoreRole && (
+              {!disableShapeChrome && (!isCoreRole || isCollapsed) && (
                 <div
                   data-tab-drop-target={panel.id}
-                  className={`flex shrink-0 ${headerBorderClass}`}
+                  className={`flex shrink-0 ${isCollapsed ? 'w-full' : headerBorderClass}`}
                 >
                   <PanelHeaderComponent
                     panel={panel}
@@ -906,6 +934,7 @@ export default function FloatingWindow({
                     onDock={onDock}
                     onToggleFullScreen={onToggleFullScreen}
                     onPopout={onPopout}
+                    onToggleCollapse={onToggleCollapse}
                     toggleCollapse={toggleCollapse}
                     onClose={onClose}
                     onSelectTab={handleSelectTab}
@@ -928,7 +957,7 @@ export default function FloatingWindow({
                     minWidth: 0,
                     position: "relative",
                   }}
-                  className={`${isCircle ? 'bg-transparent overflow-visible' : 'bg-white dark:bg-[#151515] overflow-visible rounded-b-lg'} flex flex-col`}
+                  className={`${disableShapeChrome ? 'bg-transparent overflow-visible' : 'bg-white dark:bg-[#151515] overflow-hidden rounded-b-lg'} flex flex-col`}
                 >
                   {renderInnerContent()}
                 </div>
@@ -937,31 +966,31 @@ export default function FloatingWindow({
           </React.Fragment>
         )}
 
-        {/* Custom Edge Hitboxes overlay the entire application container */}
-        {/* Expand hitboxes slightly outward when focused to make grabbing easier from outside */}
-        <div className={`resize-hitboxes pointer-events-none absolute z-[200] transition-all touch-none ${isFocused ? '-top-1.5 -bottom-1.5 -left-1.5 -right-1.5' : 'inset-0'}`}>
-          {!isCircle && resizeEdges.includes("top") && (
+        {/* Custom Edge Hitboxes overlay the entire application container (hidden when collapsed so thin rails remain clickable) */}
+        {!isCollapsed && !isDeepCollapsed && (
+          <div className={`resize-hitboxes pointer-events-none absolute z-[200] transition-all touch-none ${isFocused ? '-top-1.5 -bottom-1.5 -left-1.5 -right-1.5' : 'inset-0'}`}>
+          {!disableShapeResizeEdges && resizeEdges.includes("top") && (
             <div
               onPointerDown={(e) => handleResizeStart(e, "top")}
               onMouseDown={(e) => handleResizeStart(e, "top")}
               className={`absolute top-0 left-2 right-2 cursor-n-resize hover:bg-sky-500/30 pointer-events-auto touch-none ${isFocused ? 'h-3' : 'h-1.5'}`}
             />
           )}
-          {!isCircle && resizeEdges.includes("bottom") && (
+          {!disableShapeResizeEdges && resizeEdges.includes("bottom") && (
             <div
               onPointerDown={(e) => handleResizeStart(e, "bottom")}
               onMouseDown={(e) => handleResizeStart(e, "bottom")}
               className={`absolute bottom-0 left-2 right-2 cursor-s-resize hover:bg-sky-500/30 pointer-events-auto touch-none ${isFocused ? 'h-3' : 'h-1.5'}`}
             />
           )}
-          {!isCircle && resizeEdges.includes("left") && (
+          {!disableShapeResizeEdges && resizeEdges.includes("left") && (
             <div
               onPointerDown={(e) => handleResizeStart(e, "left")}
               onMouseDown={(e) => handleResizeStart(e, "left")}
               className={`absolute top-2 bottom-2 left-0 cursor-w-resize hover:bg-sky-500/30 pointer-events-auto touch-none ${isFocused ? 'w-3' : 'w-1.5'}`}
             />
           )}
-          {!isCircle && resizeEdges.includes("right") && (
+          {!disableShapeResizeEdges && resizeEdges.includes("right") && (
             <div
               onPointerDown={(e) => handleResizeStart(e, "right")}
               onMouseDown={(e) => handleResizeStart(e, "right")}
@@ -970,28 +999,28 @@ export default function FloatingWindow({
           )}
 
           {/* Corners */}
-          {!isCircle && resizeEdges.includes("top-left") && (
+          {!disableShapeResizeEdges && resizeEdges.includes("top-left") && (
             <div
               onPointerDown={(e) => handleResizeStart(e, "top-left")}
               onMouseDown={(e) => handleResizeStart(e, "top-left")}
               className={`absolute top-0 left-0 cursor-nw-resize hover:bg-sky-500/30 pointer-events-auto touch-none ${isFocused ? 'w-3 h-3' : 'w-2 h-2'}`}
             />
           )}
-          {!isCircle && resizeEdges.includes("top-right") && (
+          {!disableShapeResizeEdges && resizeEdges.includes("top-right") && (
             <div
               onPointerDown={(e) => handleResizeStart(e, "top-right")}
               onMouseDown={(e) => handleResizeStart(e, "top-right")}
               className={`absolute top-0 right-0 cursor-ne-resize hover:bg-sky-500/30 pointer-events-auto touch-none ${isFocused ? 'w-3 h-3' : 'w-2 h-2'}`}
             />
           )}
-          {!isCircle && resizeEdges.includes("bottom-left") && (
+          {!disableShapeResizeEdges && resizeEdges.includes("bottom-left") && (
             <div
               onPointerDown={(e) => handleResizeStart(e, "bottom-left")}
               onMouseDown={(e) => handleResizeStart(e, "bottom-left")}
               className={`absolute bottom-0 left-0 cursor-sw-resize hover:bg-sky-500/30 pointer-events-auto touch-none ${isFocused ? 'w-3 h-3' : 'w-2 h-2'}`}
             />
           )}
-          {resizeEdges.includes("bottom-right") && (
+          {!disableShapeResizeEdges && resizeEdges.includes("bottom-right") && (
             <div
               onPointerDown={(e) => handleResizeStart(e, "bottom-right")}
               onMouseDown={(e) => handleResizeStart(e, "bottom-right")}
@@ -1004,7 +1033,8 @@ export default function FloatingWindow({
               />
             </div>
           )}
-        </div>
+          </div>
+        )}
       </div>
     </PanelContext.Provider>
   );

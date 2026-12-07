@@ -7,7 +7,13 @@ import { PanelSubheader } from "./PanelSubheader";
 import { PanelHandle } from "./PanelHandle";
 import { PanelControls } from "./PanelControls";
 import { PanelDragEvent, getTouchSlop, hasExceededTouchSlop, TOUCH_SLOP } from "./touchSlop";
-import { X } from "lucide-react";
+import { globalShapeRegistry } from "./ShapeRegistry";
+
+export interface HeaderCompositionSlots {
+  beforeHandle?: React.ReactNode;
+  afterHandle?: React.ReactNode;
+  controls?: React.ReactNode | null;
+}
 
 export interface HeaderProps {
   panel: Panel;
@@ -33,7 +39,8 @@ export interface HeaderProps {
   onArmDock?: (panel: Panel | null) => void;
   isArmed?: boolean;
   className?: string;
-  onToggleCollapse?: (id: string) => void;
+  onToggleCollapse?: (id: string, opts?: { deep?: boolean }) => void;
+  slots?: HeaderCompositionSlots;
 }
 
 export interface UpperHeaderProps {
@@ -284,6 +291,7 @@ export function CoreHeader(props: HeaderProps) {
     onUndock,
     onToggleFullScreen,
     onPopout,
+    onToggleCollapse,
     toggleCollapse,
     onClose,
     onSelectTab,
@@ -294,6 +302,7 @@ export function CoreHeader(props: HeaderProps) {
     minimalControls = false,
     onArmDock,
     isArmed = false,
+    slots,
   } = props;
   const tabPosition = panel.state?.tabPosition || (headerLayout === "row" ? "left" : "top");
   const isVerticalTab = tabPosition === "left" || tabPosition === "right";
@@ -342,10 +351,16 @@ export function CoreHeader(props: HeaderProps) {
         } items-center px-1.5 py-0 bg-neutral-50 dark:bg-[#141414] border-b border-neutral-200 dark:border-neutral-800`}
       >
         <div className="flex items-center gap-1.5 min-w-0">
+          {slots?.beforeHandle}
           <PanelHandle
             panel={panel}
             onDockDragStart={(e) =>
               handleGripPointerDown(e, panel, onDockDragStart, onMoveDragStart, onArmDock, isArmed)
+            }
+            onDoubleClick={
+              panel.state?.doubleClickToCollapse === false
+                ? undefined
+                : (e) => (onToggleCollapse ? onToggleCollapse(panel.id, { deep: e.shiftKey }) : toggleCollapse?.())
             }
             onContextMenu={onContextMenu}
             orientation={isSide ? "vertical" : "horizontal"}
@@ -353,6 +368,7 @@ export function CoreHeader(props: HeaderProps) {
             className={isArmed ? "!text-sky-400 bg-sky-500/20 ring-1 ring-sky-400 rounded animate-pulse" : ""}
             title={getGripTooltip(isArmed)}
           />
+          {slots?.afterHandle}
           {!isSide && (
             <span className="text-[9px] font-mono px-1 py-0.2 rounded bg-neutral-200 dark:bg-neutral-800 text-neutral-500 pointer-events-none shrink-0">
               CORE
@@ -361,17 +377,21 @@ export function CoreHeader(props: HeaderProps) {
         </div>
 
         {/* Priority #2: Controls cascade to Subheader when Titlebar is absent */}
-        <PanelControls
-          panel={panel}
-          host="subheader"
-          isFloating={isFloating}
-          controlFilter={panel.state?.controlFilter}
-          onClose={onClose}
-          onToggleCollapse={toggleCollapse}
-          onToggleFullScreen={onToggleFullScreen}
-          onPopout={onPopout}
-          onUndock={onUndock}
-        />
+        {slots?.controls !== undefined ? (
+          slots.controls
+        ) : (
+          <PanelControls
+            panel={panel}
+            host="subheader"
+            isFloating={isFloating}
+            controlFilter={panel.state?.controlFilter}
+            onClose={onClose}
+            onToggleCollapse={onToggleCollapse ?? (() => toggleCollapse?.())}
+            onToggleFullScreen={onToggleFullScreen}
+            onPopout={onPopout}
+            onUndock={onUndock}
+          />
+        )}
       </PanelSubheader>
     </div>
   );
@@ -395,6 +415,7 @@ export function StandardHeader({
   onToggleFullScreen,
   onPopout,
   onDock,
+  onToggleCollapse,
   toggleCollapse,
   onClose,
   onSelectTab,
@@ -405,6 +426,7 @@ export function StandardHeader({
   minimalControls = false,
   onArmDock,
   isArmed = false,
+  slots,
 }: HeaderProps) {
   const tabPosition = panel.state?.tabPosition || (headerLayout === "row" ? "left" : "top");
   const isVerticalTab = tabPosition === "left" || tabPosition === "right";
@@ -453,10 +475,16 @@ export function StandardHeader({
         } items-center px-1.5 py-0 bg-neutral-50 dark:bg-[#141414] border-b border-neutral-200 dark:border-neutral-800`}
       >
         <div className="flex items-center gap-1.5 min-w-0">
+          {slots?.beforeHandle}
           <PanelHandle
             panel={panel}
             onDockDragStart={(e) =>
               handleGripPointerDown(e, panel, onDockDragStart, onMoveDragStart, onArmDock, isArmed)
+            }
+            onDoubleClick={
+              panel.state?.doubleClickToCollapse === false
+                ? undefined
+                : (e) => (onToggleCollapse ? onToggleCollapse(panel.id, { deep: e.shiftKey }) : toggleCollapse?.())
             }
             onContextMenu={onContextMenu}
             orientation={isSide ? "vertical" : "horizontal"}
@@ -464,19 +492,24 @@ export function StandardHeader({
             className={isArmed ? "!text-sky-400 bg-sky-500/20 ring-1 ring-sky-400 rounded animate-pulse" : ""}
             title={getGripTooltip(isArmed)}
           />
+          {slots?.afterHandle}
         </div>
         {/* Priority #2: Controls cascade to Subheader when Titlebar is absent */}
-        <PanelControls
-          panel={panel}
-          host="subheader"
-          isFloating={isFloating}
-          controlFilter={panel.state?.controlFilter}
-          onClose={onClose}
-          onToggleCollapse={toggleCollapse}
-          onToggleFullScreen={onToggleFullScreen}
-          onPopout={onPopout}
-          onUndock={onUndock}
-        />
+        {slots?.controls !== undefined ? (
+          slots.controls
+        ) : (
+          <PanelControls
+            panel={panel}
+            host="subheader"
+            isFloating={isFloating}
+            controlFilter={panel.state?.controlFilter}
+            onClose={onClose}
+            onToggleCollapse={onToggleCollapse ?? (() => toggleCollapse?.())}
+            onToggleFullScreen={onToggleFullScreen}
+            onPopout={onPopout}
+            onUndock={onUndock}
+          />
+        )}
       </PanelSubheader>
     </div>
   );
@@ -494,6 +527,8 @@ export function WindowHeader({
   isFocused,
   onDockDragStart,
   onDoubleClick,
+  onToggleCollapse,
+  toggleCollapse,
   onClose,
   onSelectTab,
   onCloseTab,
@@ -558,6 +593,11 @@ export function WindowHeader({
           onDockDragStart={(e) =>
             handleGripPointerDown(e, panel, onDockDragStart, onMoveDragStart, onArmDock, isArmed)
           }
+          onDoubleClick={
+            panel.state?.doubleClickToCollapse === false
+              ? undefined
+              : (e) => (onToggleCollapse ? onToggleCollapse(panel.id, { deep: e.shiftKey }) : toggleCollapse?.())
+          }
           onContextMenu={onContextMenu}
           orientation={isSide ? "vertical" : "horizontal"}
           gripType="full-width"
@@ -583,6 +623,7 @@ export function UnifiedHeader({
   onDockDragStart,
   onDoubleClick,
   onClose,
+  onToggleCollapse,
   toggleCollapse,
   onToggleFullScreen,
   onPopout,
@@ -595,11 +636,20 @@ export function UnifiedHeader({
   minimalControls = false,
   onArmDock,
   isArmed = false,
+  slots,
 }: HeaderProps) {
   const tabPosition = panel.state?.tabPosition || (headerLayout === "row" ? "left" : "top");
   const isVerticalTab = tabPosition === "left" || tabPosition === "right";
-  const isSide = headerLayout === "row" || isVerticalTab;
+  const isSide = headerLayout === "row" || isVerticalTab || (panel.variant === "standard" && panel.state?.orientation === "row");
   const isTab = Boolean(panel.state?.isTab || (panel.state?.tabs && panel.state.tabs.length > 0));
+
+  const sizing = panel.state?.sizing;
+  const discreteWidths = Array.isArray(sizing?.discreteWidths) ? sizing.discreteWidths : undefined;
+  const discreteIdx = typeof panel.state?.activeDiscreteIdx === "number" ? panel.state.activeDiscreteIdx : 0;
+  const intrinsicMaxWidth =
+    !isFloating && panel.variant === "standard" && !isSide && sizing?.dockedSizing !== "flex"
+      ? (discreteWidths?.[discreteIdx] ?? (typeof sizing?.minWidth === "number" ? sizing.minWidth : panel.state?.collapsedSize))
+      : undefined;
 
   const tabBorderClass = isVerticalTab
     ? tabPosition === "right" ? "border-l" : "border-r"
@@ -607,9 +657,10 @@ export function UnifiedHeader({
 
   return (
     <div
+      style={intrinsicMaxWidth ? { maxWidth: intrinsicMaxWidth } : undefined}
       className={`flex ${
-        isSide ? "flex-row h-full" : "flex-col w-full"
-      } shrink-0 select-none ${
+        isSide ? "flex-row h-full" : "flex-col w-full max-w-full min-w-0"
+      } shrink-0 select-none overflow-hidden ${
         isFocused ? "ring-1 ring-sky-500/30" : ""
       }`}
     >
@@ -639,7 +690,7 @@ export function UnifiedHeader({
       {/* Unified Handle + Controls Row */}
       <div
         className={`flex ${
-          isSide ? "flex-col w-6 h-full py-1" : "flex-row w-full h-6"
+          isSide ? "flex-col w-6 h-full py-1" : "flex-row w-full max-w-full min-w-0 h-6 overflow-hidden"
         } items-center justify-between bg-neutral-100 dark:bg-[#1a1a1a] border-${
           isSide ? "r" : "b"
         } border-neutral-200 dark:border-neutral-800 px-1 select-none touch-none`}
@@ -657,10 +708,16 @@ export function UnifiedHeader({
         onContextMenu={onContextMenu}
       >
         <div className={`flex items-center gap-1 min-w-0 flex-1 ${isSide ? "flex-col" : "truncate"}`}>
+          {slots?.beforeHandle}
           <PanelHandle
             panel={panel}
             onDockDragStart={(e) =>
               handleGripPointerDown(e, panel, onDockDragStart, onMoveDragStart, onArmDock, isArmed)
+            }
+            onDoubleClick={
+              panel.state?.doubleClickToCollapse === false
+                ? undefined
+                : (e) => (onToggleCollapse ? onToggleCollapse(panel.id, { deep: e.shiftKey }) : toggleCollapse?.())
             }
             onContextMenu={onContextMenu}
             orientation={isSide ? "vertical" : "horizontal"}
@@ -668,25 +725,30 @@ export function UnifiedHeader({
             className={isArmed ? "!text-sky-400 bg-sky-500/20 ring-1 ring-sky-400 rounded animate-pulse" : ""}
             title={getGripTooltip(isArmed)}
           />
-          {!isSide && (
+          {slots?.afterHandle}
+          {!isSide && (intrinsicMaxWidth === undefined || intrinsicMaxWidth > 96) && (
             <span className="text-[11px] font-medium text-neutral-600 dark:text-neutral-300 truncate pointer-events-none">
               {panel.title}
             </span>
           )}
         </div>
 
-        <PanelControls
-          panel={panel}
-          host="subheader"
-          isFloating={isFloating}
-          shouldRender={true}
-          controlFilter={panel.state?.controlFilter || ['close']}
-          onClose={onClose}
-          onToggleCollapse={toggleCollapse}
-          onToggleFullScreen={onToggleFullScreen}
-          onPopout={onPopout}
-          onUndock={onUndock}
-        />
+        {slots?.controls !== undefined ? (
+          slots.controls
+        ) : (
+          <PanelControls
+            panel={panel}
+            host="subheader"
+            isFloating={isFloating}
+            shouldRender={true}
+            controlFilter={panel.state?.controlFilter !== undefined ? panel.state.controlFilter : ['close']}
+            onClose={onClose}
+            onToggleCollapse={onToggleCollapse ?? (() => toggleCollapse?.())}
+            onToggleFullScreen={onToggleFullScreen}
+            onPopout={onPopout}
+            onUndock={onUndock}
+          />
+        )}
       </div>
     </div>
   );
@@ -714,12 +776,12 @@ export function PanelHeaderComponent(props: HeaderProps) {
     }
   }
 
-  // Docked Circle/Radial panels revert cleanly to their base variant header ('unified' or 'default')
-  // unless the developer explicitly sets `panel.state.dockedBehavior = 'keep-custom'`.
-  const isCircle = Boolean(panel.state?.shape === "circle" || panel.state?.isCircle);
-  const revertCircleWhenDocked =
-    isCircle && !isFloating && panel.state?.dockedBehavior !== "keep-custom";
-  const effectiveHeaderVariant = revertCircleWhenDocked
+  // Custom shaped panels (e.g. Circle, Spline, Polygon) revert cleanly to their base variant
+  // header when docked unless `defaultDockedBehavior === 'preserve-shape'` or `dockedBehavior === 'keep-custom'`.
+  const isCustomShape = globalShapeRegistry.isCustomShape(panel);
+  const revertCustomShapeWhenDocked =
+    isCustomShape && !globalShapeRegistry.shouldUseCustomShapeLayout(panel, isFloating);
+  const effectiveHeaderVariant = revertCustomShapeWhenDocked
     ? (panel.state?.dockedHeaderVariant as string | undefined) ||
       (customHeaderVariants.has("unified") ? "unified" : "default")
     : panel.headerVariant;

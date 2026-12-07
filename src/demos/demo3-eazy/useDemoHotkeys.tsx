@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { globalCommandRegistry } from '../../toolkit/CommandRegistry';
+import { globalCommandRegistry, isProtectedAppFramePanel } from '../../toolkit/CommandRegistry';
 import { globalSystemRegistry } from '../../toolkit-extended/labs/system-switcher';
 import { globalGripRegistry } from '../../toolkit/GripRegistry';
 import { globalContextMenuRegistry } from '../../toolkit-extended/ContextMenuRegistry';
@@ -8,7 +8,7 @@ import { registerSharedPanels } from '../shared-registry';
 import { registerDefaultCommands } from '../../toolkit-extended/defaultCommands';
 import { registerLabLearnCommands } from '../../toolkit-extended/labs/labCommands';
 import { ExtendedUnifiedHeader, ExtendedCustomHeader } from '../../toolkit-extended/ExtendedHeaders';
-import { useCommandDispatcher } from '../../toolkit-extended';
+import { UseWorkspaceHistoryReturn, useCommandDispatcher } from '../../toolkit-extended';
 import { registerCyberHudExperiment, CyberHudHeader } from './experimental';
 import { EventBus } from '../../toolkit/EventBus';
 import { Panel } from '../../types';
@@ -16,6 +16,7 @@ import { Panel } from '../../types';
 interface UseDemoHotkeysProps {
   eventBus?: EventBus;
   workspaceRef: React.MutableRefObject<any>;
+  historyRef?: React.MutableRefObject<UseWorkspaceHistoryReturn | undefined>;
   setShowPanelCreator: React.Dispatch<React.SetStateAction<boolean>>;
   setPanels: React.Dispatch<React.SetStateAction<Panel[]>>;
   onLog: (text: string, type?: 'info' | 'success' | 'warn' | 'error' | 'input') => void;
@@ -24,6 +25,7 @@ interface UseDemoHotkeysProps {
 export function useDemoHotkeys({
   eventBus,
   workspaceRef,
+  historyRef,
   setShowPanelCreator,
   setPanels,
   onLog,
@@ -80,6 +82,78 @@ export function useDemoHotkeys({
       type: 'Command',
       icon: 'reset',
       handler: () => workspaceRef.current.handleResetLayouts(),
+    });
+
+    globalCommandRegistry.register({
+      id: 'awe.history.undo',
+      aliases: ['cmd:workspace-undo'],
+      name: 'Undo Workspace Action',
+      information: 'Undoes the most recent panel layout, docking, resize, or body customization change',
+      shortcut: historyRef?.current?.undoShortcut ?? 'Ctrl+Z',
+      plugin: 'Workspace',
+      section: 'Workspace',
+      type: 'Command',
+      icon: 'undo',
+      canExecute: () => Boolean(historyRef?.current?.canUndo),
+      handler: () => {
+        const res = historyRef?.current?.undo();
+        if (res?.performed && res.performed !== 'none') {
+          onLog(`Undo (${res.performed})`, 'info');
+        }
+      },
+    });
+
+    globalCommandRegistry.register({
+      id: 'awe.history.redo',
+      aliases: ['cmd:workspace-redo'],
+      name: 'Redo Workspace Action',
+      information: 'Redoes the previously undone panel layout or body customization change',
+      shortcut: historyRef?.current?.redoShortcut ?? 'Ctrl+Shift+Z',
+      plugin: 'Workspace',
+      section: 'Workspace',
+      type: 'Command',
+      icon: 'redo',
+      canExecute: () => Boolean(historyRef?.current?.canRedo),
+      handler: () => {
+        const res = historyRef?.current?.redo();
+        if (res?.performed && res.performed !== 'none') {
+          onLog(`Redo (${res.performed})`, 'info');
+        }
+      },
+    });
+
+    globalCommandRegistry.register({
+      id: 'awe.panel.collapse',
+      aliases: ['cmd:panel-collapse'],
+      name: 'Toggle Collapse Panel',
+      information: 'Collapses or expands the active panel while respecting tab-strip position and orientation',
+      shortcut: 'Alt+Z',
+      plugin: 'Workspace',
+      section: 'Panel Controls',
+      type: 'Command',
+      icon: 'minimize',
+      canExecute: (ctx) => !isProtectedAppFramePanel(ctx.activePanel),
+      handler: (ctx) => {
+        const id = ctx.targetPanelId || ctx.activePanelId || ctx.focusedPanelId || workspaceRef.current?.focusedPanelId;
+        if (id) workspaceRef.current?.handleToggleCollapse(id);
+      },
+    });
+
+    globalCommandRegistry.register({
+      id: 'awe.panel.deepCollapse',
+      aliases: ['cmd:panel-deep-collapse'],
+      name: 'Toggle Deep Collapse Rail',
+      information: 'Folds a docked or floating panel into a slim 2x∞ rail, returning freed flex space to siblings',
+      shortcut: 'Alt+Shift+Z',
+      plugin: 'Workspace',
+      section: 'Panel Controls',
+      type: 'Command',
+      icon: 'minimize',
+      canExecute: (ctx) => !isProtectedAppFramePanel(ctx.activePanel),
+      handler: (ctx) => {
+        const id = ctx.targetPanelId || ctx.activePanelId || ctx.focusedPanelId || workspaceRef.current?.focusedPanelId;
+        if (id) workspaceRef.current?.handleToggleCollapse(id, { deep: true });
+      },
     });
 
     globalCommandRegistry.register({
