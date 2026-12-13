@@ -1,12 +1,12 @@
 import { it, suiteHeader, runIfDirect } from './harness';
 import { globalCommandRegistry } from '../../src/toolkit/CommandRegistry';
-import '../../src/toolkit-extended/defaultCommands';
+import '../../src/demos/shared-kit/defaultCommands';
 import {
   polarToCartesian,
   computeRadialDistribution,
   clampDiameter,
   CircleHeaderPlacement,
-} from '../../src/toolkit-extended/circle-panel';
+} from '../../src/demos/shared-kit/circle-panel';
 
 export function runCirclePanelSuite() {
   suiteHeader(13, 'Circle Radial Panel Invariants');

@@ -1,9 +1,9 @@
-import { RegistryManagerPanel, RegistryLook } from '../toolkit-extended/labs/registry-manager';
+import { RegistryManagerPanel, RegistryLook } from '../demos/shared-kit/labs/registry-manager';
 import { useDemoApp } from '../DemoAppContext';
 import { usePanelContext, useWorkspace } from '../toolkit/WorkspaceContext';
 import { CommandDef, globalCommandRegistry } from '../toolkit/CommandRegistry';
 
-import { registerDefaultCommands } from '../toolkit-extended/defaultCommands';
+import { registerDefaultCommands } from '../demos/shared-kit/defaultCommands';
 import { registerDemoCommands } from '../demos/commands';
 
 export const RegistryManagerWidget: React.FC = () => {

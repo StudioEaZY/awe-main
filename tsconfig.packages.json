@@ -1,0 +1,36 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "strict": true,
+    "skipLibCheck": true,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "isolatedModules": true,
+    "baseUrl": ".",
+    "paths": {
+      "@awe/core": ["./packages/awe-core/index.ts"],
+      "@awe/core/engine": ["./packages/awe-core/engine.ts"],
+      "@awe/core/shapes": ["./packages/awe-core/shapes.ts"],
+      "@awe/dom": ["./packages/awe-dom/index.ts"],
+      "@awe/react": ["./packages/awe-react/index.ts"],
+      "@awe/svelte": ["./packages/awe-svelte/index.ts"]
+    }
+  },
+  "include": [
+    "packages/awe-core/index.ts",
+    "packages/awe-core/engine.ts",
+    "packages/awe-core/shapes.ts",
+    "packages/awe-core/src/**/*.ts",
+    "packages/awe-dom/index.ts",
+    "packages/awe-dom/src/**/*.ts",
+    "packages/awe-react/index.ts",
+    "packages/awe-react/src/**/*.ts",
+    "packages/awe-react/src/**/*.tsx",
+    "packages/awe-svelte/index.ts",
+    "packages/awe-svelte/src/**/*.ts"
+  ]
+}

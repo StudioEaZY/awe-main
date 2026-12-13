@@ -13,11 +13,11 @@ import {
   getGlobalSeamProfileRegistry,
 } from '../../src/toolkit/engine';
 import type { SeamTrackCoords } from '../../src/toolkit/engine/seamZoneEngine';
-import { createClassicIdeLayoutEngine } from '../../src/toolkit-extended/engines';
+import { createClassicIdeLayoutEngine } from '../../src/demos/shared-kit/engines';
 import {
   resolveCompassPointerTarget,
   resolveFlexSplitPointerTarget,
-} from '../../src/toolkit-extended/visualizers';
+} from '../../src/demos/shared-kit/visualizers';
 import { TabManager } from '../../src/toolkit/TabManager';
 import type { Panel } from '../../src/toolkit/types';
 
@@ -291,7 +291,7 @@ export function runSeamProfilesAndRulesSuite() {
         width: shellCoords.colPos[cell.c1] - shellCoords.colPos[cell.c0],
         height: shellCoords.rowPos[cell.r1] - shellCoords.rowPos[cell.r0],
       };
-      coordsMap.set(childId, computeSeamTrackCoords(gridsMap[childId], rect));
+      coordsMap.set(childId, computeSeamTrackCoords((gridsMap as Record<string, any>)[childId], rect));
     }
 
     const zones = computeSeamZonesForRoot(

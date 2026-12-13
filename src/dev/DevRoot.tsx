@@ -7,7 +7,7 @@ import {
   formatVisualizerDebugMarkdown,
   visualizerTelemetryStore,
 } from './visualizerTelemetry';
-import { TouchSimulatorOverlay } from '../toolkit-extended/labs';
+import { TouchSimulatorOverlay } from '../demos/shared-kit/labs';
 
 interface DevRootProps {
   activeDemo: string;

@@ -22,3 +22,4 @@ export { runSeamZonesAndSerializationSuite } from './19b-seam-zones-and-serializ
 export { runLifetimeAndDeferredResizeSuite } from './19c-lifetime-and-deferred-resize';
 export { runSeamProfilesAndRulesSuite } from './19d-seam-profiles-and-rules';
 export { runV2ArchitectureSuite } from './20-v2-architecture';
+export { runLeanCoreAndDomSuite } from './21-lean-core-and-dom';

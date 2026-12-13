@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { Smartphone, Sliders } from 'lucide-react';
 import { SHORTCUTS_DATA } from './shortcutsData';
-import { useTouchMode } from '../../toolkit-extended/touch-mode';
+import { useTouchMode } from '../../demos/shared-kit/touch-mode';
 
 interface ShortcutsTabProps {
   searchQuery: string;

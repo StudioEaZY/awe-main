@@ -136,7 +136,7 @@ export function runPanelGripsSuite() {
       state: {
         ...stackedContainer.state,
         tabs: [
-          ...stackedContainer.state.tabs,
+          ...(stackedContainer.state?.tabs ?? []),
           { id: 'tab-group', title: 'Inspector Group', variant: 'window' },
         ],
         activeTabId: 'tab-group',

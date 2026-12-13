@@ -115,7 +115,11 @@ const PersistentViewItem: React.FC<PersistentViewItemProps> = React.memo(({ entr
       isCollapsed: ownerPanel.isCollapsed,
       focus: () => focusPanel(ownerPanel.id),
       toggleCollapse: () => actions.onToggleCollapse?.(ownerPanel.id),
-      updateWindowSize: () => {},
+      updateWindowSize: (width?: number, height?: number) => {
+        if (ownerPanel.zone !== 'floating' && ownerPanel.variant === 'standard' && width !== undefined && height !== undefined) {
+          actions.onSetDockedPanelSize?.(ownerPanel.id, width, height);
+        }
+      },
     }),
     [ownerPanel, viewType, slot?.suggestedOrientation, settledSize, eventBus, isFocused, focusPanel, actions]
   );

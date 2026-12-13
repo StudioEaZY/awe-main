@@ -4,7 +4,7 @@ import {
   AnimationController, 
   SPEED_DURATIONS, 
   EASING_PRESETS 
-} from '../../src/toolkit-extended/animations';
+} from '../../src/demos/shared-kit/animations';
 
 export function runLeafAnimationsSuite() {
   suiteHeader(18, 'AWE Leaf Transitions & Spatial Animation Engine Invariants');

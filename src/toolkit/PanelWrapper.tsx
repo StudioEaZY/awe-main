@@ -162,8 +162,8 @@ function PanelWrapperInner({
       isCollapsed: panel.isCollapsed,
       focus: () => focusPanel(panel.id),
       toggleCollapse: () => onToggleCollapse && onToggleCollapse(panel.id),
-      updateWindowSize: (width: number, height: number) => {
-        if (!isFloatingOffset && panel.variant === 'standard') {
+      updateWindowSize: (width?: number, height?: number) => {
+        if (!isFloatingOffset && panel.variant === 'standard' && width !== undefined && height !== undefined) {
           actions.onSetDockedPanelSize?.(panel.id, width, height);
         }
       },

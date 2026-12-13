@@ -1,4 +1,4 @@
-import { defineAweModule } from '../../../toolkit-extended/modules';
+import { defineAweModule } from '../../shared-kit/modules';
 import type { PanelShapeAdapter } from '../../../toolkit/ShapeRegistry';
 import { isPointInPolygon, isPointInSpline, splineToSvgPath } from '../../../toolkit/splineMath';
 

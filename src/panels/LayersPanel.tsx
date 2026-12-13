@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { SceneElement } from '../types';
 import { Layers, Eye, EyeOff, Trash2, ArrowUp, ArrowDown, Square, Circle, Type, Edit2, Check } from 'lucide-react';
-import { useActionTarget, globalActiveContextStore } from '../toolkit-extended';
+import { useActionTarget, globalActiveContextStore } from '../demos/shared-kit';
 
 interface LayersPanelProps {
   elements: SceneElement[];

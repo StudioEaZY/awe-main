@@ -4,7 +4,7 @@ import {
   globalHeaderRegistry,
   resolveDesktopStandardHost,
   resolveCompactUnifiedHost,
-} from '../../src/toolkit-extended/headers';
+} from '../../src/demos/shared-kit/headers';
 import { Panel } from '../../src/toolkit/types';
 
 export function runControlOwnershipSuite() {

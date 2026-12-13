@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { SceneElement } from '../../types';
-import { HistoryStreamAdapter } from '../../toolkit-extended';
+import { HistoryStreamAdapter } from '../shared-kit';
 import { DEFAULT_ELEMENTS } from './constants';
 
 export function useCanvasState(

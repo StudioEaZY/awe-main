@@ -1,0 +1,18 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "baseUrl": ".",
+    "paths": {
+      "@awe/core": ["../../packages/awe-core/dist/index.d.ts"],
+      "@awe/core/shapes": ["../../packages/awe-core/dist/shapes.d.ts"],
+      "@awe/dom": ["../../packages/awe-dom/dist/index.d.ts"],
+      "@awe/svelte": ["../../packages/awe-svelte/dist/index.d.ts"]
+    }
+  },
+  "include": ["src"]
+}

@@ -2,16 +2,16 @@ import React, { useState, useRef, useCallback } from 'react';
 import { useWorkspaceState } from '../../toolkit/useWorkspaceState';
 import WorkspaceLayout from '../../toolkit/WorkspaceLayout';
 import { DemoAppContext } from '../../DemoAppContext';
-import { LayoutBar } from '../../toolkit-extended/labs/legacy';
-import PanelCreatorModal, { PanelOption } from '../../toolkit-extended/labs/panel-creator/PanelCreatorModal';
+import { LayoutBar } from '../shared-kit/labs/legacy';
+import PanelCreatorModal, { PanelOption } from '../shared-kit/labs/panel-creator/PanelCreatorModal';
 import { DEMO_PAYLOAD_OPTIONS } from '../demoPayloadOptions';
-import { usePanelContextMenu } from '../../toolkit-extended/PanelContextMenu';
-import { createLocalStoragePersistenceAdapter } from '../../toolkit-extended/persistence/LocalStoragePersistenceAdapter';
+import { usePanelContextMenu } from '../shared-kit/PanelContextMenu';
+import { createLocalStoragePersistenceAdapter } from '../shared-kit/persistence/LocalStoragePersistenceAdapter';
 import {
   PopoutPanelContainer,
   createClassicIdeLayoutEngine,
   registerDefaultVisualizers,
-} from '../../toolkit-extended';
+} from '../shared-kit';
 import { registerSharedPanels } from '../shared-registry';
 
 // Sub-components & hooks decomposed via Separation of Concerns

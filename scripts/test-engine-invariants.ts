@@ -46,36 +46,42 @@ import {
   runLifetimeAndDeferredResizeSuite,
   runSeamProfilesAndRulesSuite,
   runV2ArchitectureSuite,
+  runLeanCoreAndDomSuite,
 } from './invariants';
 
 console.log(`${BOLD}====================================================${RESET}`);
 console.log(`${BOLD}  AWE Engine Invariant & Contract Test Suite        ${RESET}`);
 console.log(`${BOLD}====================================================${RESET}`);
 
-// Run all modular suites
-runPanelRolesSuite();
-runSpatialGeometrySuite();
-runPanelRegistrySuite();
-runCommandRegistrySuite();
-runPanelGripsSuite();
-runTabManagerSuite();
-runZoningSuite();
-runPointerSlopSuite();
-runDockCancellationSuite();
-runPersistenceSuite();
-runPopoutIpcSuite();
-runPlatformSuite();
-runCirclePanelSuite();
-runTabVariantsSuite();
-runDockIntegritySuite();
-runCollapseEngineSuite();
-runControlOwnershipSuite();
-runLeafAnimationsSuite();
-runSeamGridMathSuite();
-runSeamZonesAndSerializationSuite();
-runLifetimeAndDeferredResizeSuite();
-runSeamProfilesAndRulesSuite();
-runV2ArchitectureSuite();
+async function main() {
+  // Run all modular suites
+  runPanelRolesSuite();
+  runSpatialGeometrySuite();
+  runPanelRegistrySuite();
+  runCommandRegistrySuite();
+  runPanelGripsSuite();
+  runTabManagerSuite();
+  runZoningSuite();
+  runPointerSlopSuite();
+  runDockCancellationSuite();
+  runPersistenceSuite();
+  runPopoutIpcSuite();
+  runPlatformSuite();
+  runCirclePanelSuite();
+  runTabVariantsSuite();
+  runDockIntegritySuite();
+  runCollapseEngineSuite();
+  runControlOwnershipSuite();
+  runLeafAnimationsSuite();
+  runSeamGridMathSuite();
+  runSeamZonesAndSerializationSuite();
+  runLifetimeAndDeferredResizeSuite();
+  runSeamProfilesAndRulesSuite();
+  runV2ArchitectureSuite();
+  await runLeanCoreAndDomSuite();
 
-// Print summary and exit with status code
-printSummaryAndExit('ENGINE INVARIANT TESTS');
+  // Print summary and exit with status code
+  printSummaryAndExit('ENGINE INVARIANT TESTS');
+}
+
+void main();

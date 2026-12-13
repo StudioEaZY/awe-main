@@ -31,6 +31,8 @@ import { globalPanelRegistry } from './PanelRegistry';
 import { getGlobalPopoutChannel, CrossWindowEvent } from './popoutChannel';
 import { CollapseManager } from './CollapseManager';
 import { isProtectedAppFramePanel } from './CommandRegistry';
+import { globalPlatformRegistry, sanitizeWindowLabel } from './platform';
+import { resolveFloatingSizeForUndock } from './orientationHandshake';
 
 export interface WorkspaceSplitDefaults {
   leftWidth?: number;
@@ -362,10 +364,12 @@ export function useWorkspaceState({
       incomingState?: any,
       targetZone?: ZoneType,
       dropX?: number,
-      dropY?: number
+      dropY?: number,
+      incomingPanel?: Panel,
+      incomingChildren?: Panel[]
     ) => {
       const cached = poppedPanelsMapRef.current.get(panelId);
-      let persisted: Panel | null = null;
+      let persisted: any = null;
 
       if (!cached && typeof window !== 'undefined' && window.localStorage) {
         try {
@@ -374,47 +378,85 @@ export function useWorkspaceState({
         } catch {}
       }
 
-      const target = cached || persisted;
+      const target: Panel | undefined = incomingPanel || cached || (persisted?.panel ?? persisted);
+      const savedChildren: Panel[] = Array.isArray(incomingChildren)
+        ? incomingChildren
+        : Array.isArray(persisted?.children)
+          ? persisted.children
+          : [];
       const nextZ = maxZIndex + 1;
       setMaxZIndex(nextZ);
 
       const effectiveZone = targetZone || (target?.zone && target.zone !== 'floating' ? target.zone : 'floating');
 
       setPanels((prev) => {
-        if (prev.find((p) => p.id === panelId)) return prev;
+        const existingIds = new Set(prev.map((p) => p.id));
+        const appRoot = prev.find((p) => isProtectedAppFramePanel(p));
+        const childIds = new Set(savedChildren.map((c) => c.id));
+        const added: Panel[] = [];
 
-        const basePanel: Panel = target || {
-          id: panelId,
-          type: panelType || 'panel',
-          title: panelTitle || panelType || 'Panel',
-          zone: 'floating',
-          variant: 'standard',
-          state: incomingState || {},
-        };
-
-        if (effectiveZone !== 'floating') {
-          const dockedItem: Panel = {
-            ...basePanel,
-            zone: effectiveZone,
-            floatingPos: undefined,
-            state: incomingState || basePanel.state,
+        if (!existingIds.has(panelId)) {
+          const basePanel: Panel = target || {
+            id: panelId,
+            type: panelType || 'panel',
+            title: panelTitle || panelType || 'Panel',
+            zone: 'floating',
+            variant: 'standard',
+            state: incomingState || {},
           };
-          return [...prev, dockedItem];
+
+          if (effectiveZone !== 'floating') {
+            const dockedItem: Panel = {
+              ...basePanel,
+              zone: effectiveZone,
+              parentId:
+                basePanel.parentId && (existingIds.has(basePanel.parentId) || childIds.has(basePanel.parentId))
+                  ? basePanel.parentId
+                  : appRoot?.id,
+              floatingPos: undefined,
+              state: incomingState || basePanel.state,
+            };
+            added.push(dockedItem);
+          } else {
+            const restored: Panel = {
+              ...basePanel,
+              zone: 'floating',
+              parentId: undefined,
+              floatingPos: {
+                x: dropX ?? (basePanel.floatingPos?.x ?? 180),
+                y: dropY ?? (basePanel.floatingPos?.y ?? 140),
+                width: w || basePanel.floatingPos?.width || 380,
+                height: h || basePanel.floatingPos?.height || 300,
+                zIndex: nextZ,
+              },
+              state: incomingState || basePanel.state,
+            };
+            added.push(restored);
+          }
+          existingIds.add(panelId);
         }
 
-        const restored: Panel = {
-          ...basePanel,
-          zone: 'floating',
-          floatingPos: {
-            x: dropX ?? (basePanel.floatingPos?.x ?? 180),
-            y: dropY ?? (basePanel.floatingPos?.y ?? 140),
-            width: w || basePanel.floatingPos?.width || 380,
-            height: h || basePanel.floatingPos?.height || 300,
-            zIndex: nextZ,
-          },
-          state: incomingState || basePanel.state,
-        };
-        return [...prev, restored];
+        for (const child of savedChildren) {
+          if (existingIds.has(child.id) || isProtectedAppFramePanel(child)) continue;
+          const resolvedParent =
+            child.parentId && (existingIds.has(child.parentId) || childIds.has(child.parentId))
+              ? child.parentId
+              : child.zone !== 'floating'
+                ? appRoot?.id
+                : undefined;
+          added.push({ ...child, parentId: resolvedParent });
+          existingIds.add(child.id);
+        }
+
+        if (added.length === 0) return prev;
+        const nextList = [...prev, ...added];
+        if (engineRef.current) {
+          const synced = engineRef.current.reset(nextList, seamGridsRef.current) as Readonly<Record<string, SeamGrid>>;
+          seamGridsRef.current = synced;
+          setSeamGrids({ ...synced });
+        }
+        panelsRef.current = nextList;
+        return nextList;
       });
 
       if (effectiveZone === 'left' && leftWidth === 0) setLeftWidth(initialLeft || 240);
@@ -446,7 +488,11 @@ export function useWorkspaceState({
           event.width,
           event.height,
           event.state,
-          event.targetZone
+          event.targetZone,
+          undefined,
+          undefined,
+          event.panel,
+          event.children
         );
       } else if (event.type === 'CROSS_DOCK_DRAG_START') {
         activeCrossDragMetaRef.current = {
@@ -542,7 +588,11 @@ export function useWorkspaceState({
           e.data.width,
           e.data.height,
           e.data.state,
-          e.data.targetZone
+          e.data.targetZone,
+          undefined,
+          undefined,
+          e.data.panel,
+          e.data.children
         );
       }
     };
@@ -1244,8 +1294,9 @@ export function useWorkspaceState({
 
     const x = clientX || Math.max(100, Math.min(500, Math.random() * 300 + 100));
     const y = clientY || Math.max(80, Math.min(300, Math.random() * 200 + 80));
-    const w = width || 320;
-    const h = height || 250;
+    const resolvedSize = resolveFloatingSizeForUndock(targetPanel, width, height, { width: 320, height: 250 });
+    const w = resolvedSize.width;
+    const h = resolvedSize.height;
 
     const nextZ = Math.min(699, maxZIndexRef.current + 1);
     setMaxZIndex(nextZ);
@@ -2298,48 +2349,111 @@ export function useWorkspaceState({
     triggerLog(`Closed panel: "${act.title}"`, 'warn', 'PANEL_CLOSE', { panelId: id, title: act.title });
   };
 
-  const handlePopoutPanel = (id: string, width?: number, height?: number) => {
-    const act = panels.find((p) => p.id === id);
-    if (act && !isProtectedAppFramePanel(act)) {
-      // Store in memory map for 1-to-1 restoration
-      poppedPanelsMapRef.current.set(act.id, act);
+  const handlePopoutPanel = async (id: string, width?: number, height?: number): Promise<boolean> => {
+    const act = panelsRef.current.find((p) => p.id === id);
+    if (!act || isProtectedAppFramePanel(act)) return false;
 
-      // Persist rich state to localStorage so detached window can load full tabs/state
-      try {
-        if (typeof window !== 'undefined' && window.localStorage) {
-          window.localStorage.setItem(`awe_popout_panel_${act.id}`, JSON.stringify(act));
+    const descendants: Panel[] = [];
+    const queue: string[] = [act.id];
+    const seenIds = new Set<string>([act.id]);
+    while (queue.length > 0) {
+      const parentId = queue.shift()!;
+      for (const p of panelsRef.current) {
+        if (p.parentId === parentId && !seenIds.has(p.id)) {
+          seenIds.add(p.id);
+          descendants.push(p);
+          queue.push(p.id);
         }
-      } catch {}
+      }
+    }
 
-      const url = new URL(window.location.href);
-      url.searchParams.set('popout', 'true');
-      url.searchParams.set('panelId', act.id);
-      url.searchParams.set('panelType', act.type);
-      url.searchParams.set('title', act.title);
-      if (act.variant) url.searchParams.set('variant', act.variant);
-      if (act.headerVariant) url.searchParams.set('headerVariant', act.headerVariant);
-      url.searchParams.set('theme', theme);
+    const storageKey = `awe_popout_panel_${act.id}`;
+    // Store in memory map for 1-to-1 restoration
+    poppedPanelsMapRef.current.set(act.id, act);
 
-      const w = width || (act.floatingPos ? act.floatingPos.width : 680);
-      const h = height || (act.floatingPos ? act.floatingPos.height : 520);
+    // Persist rich state + descendants to localStorage so detached window can load full workspace
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem(storageKey, JSON.stringify({ ...act, panel: act, children: descendants }));
+      }
+    } catch {}
 
+    const url = new URL(window.location.href);
+    url.searchParams.set('popout', 'true');
+    url.searchParams.set('panelId', act.id);
+    url.searchParams.set('panelType', act.type);
+    url.searchParams.set('title', act.title);
+    if (act.variant) url.searchParams.set('variant', act.variant);
+    if (act.headerVariant) url.searchParams.set('headerVariant', act.headerVariant);
+    url.searchParams.set('theme', theme);
+
+    const w = width || (act.floatingPos ? act.floatingPos.width : 680);
+    const h = height || (act.floatingPos ? act.floatingPos.height : 520);
+    const label = `awe-popout-${sanitizeWindowLabel(act.id)}`;
+
+    const bridge = globalPlatformRegistry.getHostBridge();
+    let opened = false;
+
+    if (bridge.openPopoutWindow) {
+      try {
+        opened = Boolean(
+          await bridge.openPopoutWindow({
+            panelId: act.id,
+            label,
+            title: act.title,
+            url: url.toString(),
+            width: w,
+            height: h,
+          })
+        );
+      } catch {
+        opened = false;
+      }
+    } else {
       const win = window.open(
         url.toString(),
-        `awe-popout-${act.id}`,
+        label,
         `width=${w},height=${h},menubar=no,status=no,toolbar=no,location=no`
       );
-
-      if (!win) {
-        triggerLog(`Popout popup blocked by browser settings! Please enable popups.`, 'warn', 'PANEL_POPOUT', { panelId: id, error: 'blocked' });
-      } else {
-        triggerLog(`Detached panel "${act.title}" into independent window.`, 'success', 'PANEL_POPOUT', { panelId: id, title: act.title });
-      }
-
-      if (focusedPanelId === id) {
-        setFocusedPanelId(null);
-      }
-      setPanels((prev) => prev.filter((p) => p.id !== id));
+      opened = Boolean(win);
     }
+
+    if (!opened) {
+      poppedPanelsMapRef.current.delete(act.id);
+      try {
+        window.localStorage?.removeItem(storageKey);
+      } catch {}
+      triggerLog(
+        `Popout blocked or failed to open for "${act.title}". Panel preserved in workspace.`,
+        'warn',
+        'PANEL_POPOUT',
+        { panelId: id, error: 'blocked' }
+      );
+      return false;
+    }
+
+    triggerLog(`Detached panel "${act.title}" into independent window.`, 'success', 'PANEL_POPOUT', {
+      panelId: id,
+      title: act.title,
+    });
+
+    if (focusedPanelId && seenIds.has(focusedPanelId)) {
+      setFocusedPanelId(null);
+    }
+    let nextPanels = panelsRef.current.filter((p) => !seenIds.has(p.id));
+    if (engineRef.current) {
+      const extracted = engineRef.current.extractPanel(id, panelsRef.current);
+      nextPanels = (extracted.panels as Panel[]).filter((p) => !seenIds.has(p.id));
+      const nextGrids = engineRef.current.reset(
+        nextPanels,
+        extracted.containerLayouts
+      ) as Readonly<Record<string, SeamGrid>>;
+      seamGridsRef.current = nextGrids;
+      setSeamGrids({ ...nextGrids });
+    }
+    panelsRef.current = nextPanels;
+    setPanels(nextPanels);
+    return true;
   };
 
   const handleToggleFullScreen = (id: string) => {
@@ -2409,24 +2523,29 @@ export function useWorkspaceState({
   };
 
   const handleUpdatePanel = (id: string, updates: Partial<Panel>) => {
-    setPanels((prev) =>
-      prev.map((p) => {
-        if (p.id === id) {
-          const merged: Panel = { ...p, ...updates };
-          // Invariant: Core and Group Window panels NEVER allow horizontal/row orientation by design.
-          // They are strictly locked to vertical column flexbox layout pointing up.
-          if (
-            (merged.variant === 'core' || merged.variant === 'window') &&
-            merged.state?.orientation &&
-            merged.state.orientation !== 'col'
-          ) {
-            merged.state = { ...merged.state, orientation: 'col' };
-          }
-          return merged;
+    const nextPanels = panelsRef.current.map((p) => {
+      if (p.id === id) {
+        const merged: Panel = { ...p, ...updates };
+        // Invariant: Core and Group Window panels NEVER allow horizontal/row orientation by design.
+        // They are strictly locked to vertical column flexbox layout pointing up.
+        if (
+          (merged.variant === 'core' || merged.variant === 'window') &&
+          merged.state?.orientation &&
+          merged.state.orientation !== 'col'
+        ) {
+          merged.state = { ...merged.state, orientation: 'col' };
         }
-        return p;
-      })
-    );
+        return merged;
+      }
+      return p;
+    });
+    panelsRef.current = nextPanels;
+    setPanels(nextPanels);
+    if (engineRef.current) {
+      const synced = engineRef.current.reset(nextPanels, seamGridsRef.current) as Readonly<Record<string, SeamGrid>>;
+      seamGridsRef.current = synced;
+      setSeamGrids({ ...synced });
+    }
   };
 
   const handleCreatePanel = (config: Partial<Panel> & { title: string; type: string }): Panel => {

@@ -38,11 +38,11 @@ import { isProtectedAppFramePanel } from '../../src/toolkit/CommandRegistry';
 import { CollapseManager } from '../../src/toolkit/CollapseManager';
 import { ShapeRegistry } from '../../src/toolkit/ShapeRegistry';
 import { isPointInPolygon, splineToSvgPath } from '../../src/toolkit/splineMath';
-import { WorkspaceHistoryAdapter } from '../../src/toolkit-extended/history/WorkspaceHistoryAdapter';
-import { InterleavedHistoryCoordinator } from '../../src/toolkit-extended/history/InterleavedHistoryCoordinator';
+import { WorkspaceHistoryAdapter } from '../../src/demos/shared-kit/history/WorkspaceHistoryAdapter';
+import { InterleavedHistoryCoordinator } from '../../src/demos/shared-kit/history/InterleavedHistoryCoordinator';
 import * as AweCorePkg from '@awe/core';
 import * as AweCoreEnginePkg from '@awe/core/engine';
-import * as AweExtendedPkg from '@awe/extended';
+import * as AweSharedKitPkg from '../../src/demos/shared-kit';
 import type { Panel } from '../../src/toolkit/types';
 
 function assert(cond: unknown, msg: string): asserts cond {
@@ -770,11 +770,12 @@ export function runV2ArchitectureSuite() {
     assert(s3.coord.requestUndo().prompted === 'document-to-layout-gate', 'Hitting buried 15 layout run shows Doc->Layout gate');
   });
 
-  it('Package entry points @awe/core, @awe/core/engine, and @awe/extended resolve cleanly', () => {
+  it('Package entry points @awe/core, @awe/core/engine, and shared-kit resolve cleanly', () => {
     assert(typeof AweCorePkg.definePanel === 'function', '@awe/core exports definePanel');
+    assert(typeof AweCorePkg.InterleavedHistoryCoordinator === 'function', '@awe/core exports InterleavedHistoryCoordinator');
+    assert(typeof AweCorePkg.WorkspaceController === 'function', '@awe/core exports WorkspaceController');
     assert(typeof AweCoreEnginePkg.WorkspaceEngine === 'function', '@awe/core/engine exports WorkspaceEngine');
-    assert(typeof AweExtendedPkg.createStandardWorkspace === 'function', '@awe/extended exports createStandardWorkspace');
-    assert(typeof AweExtendedPkg.InterleavedHistoryCoordinator === 'function', '@awe/extended exports InterleavedHistoryCoordinator');
+    assert(typeof AweSharedKitPkg.createStandardWorkspace === 'function', 'shared-kit exports createStandardWorkspace');
   });
 }
 

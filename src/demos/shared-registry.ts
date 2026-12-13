@@ -18,7 +18,7 @@ import ExplorerPanel from '../panels/ExplorerPanel';
 import ConsolePanel from '../panels/ConsolePanel';
 import CustomPanel from '../panels/CustomPanel';
 import GraphicToolsPanel from '../panels/GraphicToolsPanel';
-import AppFrame from '../toolkit-extended/AppFrame';
+import AppFrame from './shared-kit/AppFrame';
 import { registerDemoPlugins } from './plugins/samplePlugins';
 import { TemplateCorePanel, TemplateStandardPanel, TemplateWindowPanel } from '../panels/TemplatePanels';
 import { registerDemoIcons } from './demoIcons';

@@ -1,0 +1,826 @@
+/**
+ * @awe/dom — Framework-Agnostic Light-DOM Container Stylesheet
+ * Zero Tailwind, Zero Preflight, Zero Shadow DOM.
+ * Consumers theme AWE solely by setting `--awe-*` CSS custom properties.
+ */
+
+@layer awe {
+  /* ========================================================================
+     1. PUBLIC THEME TOKENS (--awe-*) & 10-TIER Z-INDEX SCALE
+     ======================================================================== */
+  :root,
+  [data-awe-theme="light"] {
+    --awe-bg-canvas: #f3f4f6;
+    --awe-bg-panel: #ffffff;
+    --awe-bg-chrome: #e5e7eb;
+    --awe-bg-elevated: #ffffff;
+    --awe-bg-inset: #f9fafb;
+    --awe-bg-hover: rgba(15, 23, 42, 0.06);
+    --awe-border: rgba(15, 23, 42, 0.14);
+    --awe-border-strong: rgba(15, 23, 42, 0.28);
+    --awe-text-primary: #111827;
+    --awe-text-secondary: #4b5563;
+    --awe-text-muted: #6b7280;
+    --awe-accent: #0284c7;
+    --awe-accent-soft: rgba(2, 132, 199, 0.14);
+    --awe-accent-contrast: #ffffff;
+    --awe-danger: #dc2626;
+    --awe-radius-inner: 4px;
+    --awe-radius-control: 6px;
+    --awe-radius-panel: 8px;
+    --awe-shadow-floating: 0 16px 40px rgba(0, 0, 0, 0.22);
+    --awe-backdrop-filter: none;
+    --awe-font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif;
+    --awe-font-mono: "JetBrains Mono", "SF Mono", ui-monospace, monospace;
+    --awe-transition-duration: 180ms;
+    --awe-transition-easing: cubic-bezier(0.16, 1, 0.3, 1);
+    --awe-dock-scale: 0.98;
+
+    /* 10-Tier Z-Index Scale */
+    --awe-z-canvas: 0;
+    --awe-z-docked: 10;
+    --awe-z-inward-target: 100;
+    --awe-z-popover: 200;
+    --awe-z-floating-inactive: 500;
+    --awe-z-floating-active: 600;
+    --awe-z-drag-hud: 800;
+    --awe-z-system-menu: 1000;
+  }
+
+  .dark,
+  [data-awe-theme="dark"] {
+    --awe-bg-canvas: #0f1115;
+    --awe-bg-panel: #161920;
+    --awe-bg-chrome: #1c2029;
+    --awe-bg-elevated: #222733;
+    --awe-bg-inset: #111318;
+    --awe-bg-hover: rgba(255, 255, 255, 0.08);
+    --awe-border: rgba(255, 255, 255, 0.11);
+    --awe-border-strong: rgba(255, 255, 255, 0.22);
+    --awe-text-primary: #f3f4f6;
+    --awe-text-secondary: #9ca3af;
+    --awe-text-muted: #6b7280;
+    --awe-accent: #38bdf8;
+    --awe-accent-soft: rgba(56, 189, 248, 0.16);
+    --awe-accent-contrast: #ffffff;
+    --awe-danger: #ef4444;
+    --awe-shadow-floating: 0 20px 48px rgba(0, 0, 0, 0.56);
+  }
+
+  /* ========================================================================
+     2. ROOT & APP SHELL (windowChrome: custom | native | embedded)
+     ======================================================================== */
+  .awe-root {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--awe-bg-canvas);
+    color: var(--awe-text-primary);
+    font-family: var(--awe-font-ui);
+    box-sizing: border-box;
+  }
+
+  .awe-root *,
+  .awe-root *::before,
+  .awe-root *::after {
+    box-sizing: border-box;
+  }
+
+  .awe-app-frame {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--awe-bg-canvas);
+  }
+
+  .awe-app-frame--custom,
+  .awe-app-frame--native {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .awe-app-frame--embedded {
+    border: 1px solid var(--awe-border-strong);
+    border-radius: var(--awe-radius-panel);
+    box-shadow: var(--awe-shadow-floating);
+  }
+
+  .awe-app-titlebar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    height: 34px;
+    padding: 0 10px;
+    flex-shrink: 0;
+    user-select: none;
+    background: var(--awe-bg-chrome);
+    border-bottom: 1px solid var(--awe-border);
+    color: var(--awe-text-primary);
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .awe-app-titlebar-left,
+  .awe-app-titlebar-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .awe-app-titlebar-center {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    pointer-events: none;
+  }
+
+  .awe-app-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .awe-app-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    background: var(--awe-accent);
+    flex-shrink: 0;
+  }
+
+  .awe-window-controls {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+
+  .awe-window-controls--macos {
+    gap: 6px;
+  }
+
+  .awe-window-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--awe-radius-inner);
+    background: transparent;
+    color: var(--awe-text-secondary);
+    cursor: pointer;
+    transition: background-color 120ms ease, color 120ms ease;
+  }
+
+  .awe-window-btn:hover {
+    background: var(--awe-bg-hover);
+    color: var(--awe-text-primary);
+  }
+
+  .awe-window-btn--close:hover {
+    background: var(--awe-danger);
+    color: #ffffff;
+  }
+
+  .awe-traffic-btn {
+    width: 12px;
+    height: 12px;
+    padding: 0;
+    border-radius: 9999px;
+    border: 1px solid rgba(0, 0, 0, 0.22);
+    cursor: pointer;
+    transition: filter 120ms ease, transform 120ms ease;
+  }
+
+  .awe-traffic-btn:hover {
+    filter: brightness(1.1);
+  }
+
+  .awe-traffic-btn--close { background: #ff5f57; }
+  .awe-traffic-btn--min { background: #febc2e; }
+  .awe-traffic-btn--max { background: #28c840; }
+
+  .awe-app-menubar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    height: 28px;
+    padding: 0 10px;
+    flex-shrink: 0;
+    background: var(--awe-bg-panel);
+    border-bottom: 1px solid var(--awe-border);
+    color: var(--awe-text-secondary);
+    font-size: 11px;
+    user-select: none;
+  }
+
+  .awe-app-workspace-host {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    z-index: var(--awe-z-canvas);
+  }
+
+  /* ========================================================================
+     3. SEAM GRID & RESIZE GUTTERS
+     ======================================================================== */
+  .awe-seam-grid {
+    position: relative;
+    display: grid;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  .awe-seam-cell {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .awe-seam-gutter {
+    position: absolute;
+    z-index: 30;
+    touch-action: none;
+    background: transparent;
+    transition: background-color 120ms ease;
+  }
+
+  .awe-seam-gutter--col {
+    top: 0;
+    bottom: 0;
+    width: 6px;
+    transform: translateX(-3px);
+    cursor: col-resize;
+  }
+
+  .awe-seam-gutter--row {
+    left: 0;
+    right: 0;
+    height: 6px;
+    transform: translateY(-3px);
+    cursor: row-resize;
+  }
+
+  .awe-seam-gutter::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    background: var(--awe-border);
+    transition: background-color 120ms ease;
+  }
+
+  .awe-seam-gutter--col::after { width: 1px; height: 100%; }
+  .awe-seam-gutter--row::after { height: 1px; width: 100%; }
+
+  .awe-seam-gutter:hover::after,
+  .awe-seam-gutter[data-active="true"]::after {
+    background: var(--awe-accent);
+  }
+
+  .awe-seam-gutter--col:hover::after,
+  .awe-seam-gutter--col[data-active="true"]::after {
+    width: 2px;
+  }
+
+  .awe-seam-gutter--row:hover::after,
+  .awe-seam-gutter--row[data-active="true"]::after {
+    height: 2px;
+  }
+
+  /* ========================================================================
+     4. PANEL CONTAINER & 5 PRIMITIVES (Titlebar -> Header -> Subheader -> Handle -> Body)
+     ======================================================================== */
+  .awe-panel {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--awe-bg-panel);
+    color: var(--awe-text-primary);
+    border: 1px solid var(--awe-border);
+    transition: border-color 140ms ease;
+  }
+
+  .awe-panel[data-focused="true"] {
+    border-color: var(--awe-accent);
+  }
+
+  .awe-panel[data-collapsed="true"] .awe-panel-body {
+    display: none;
+  }
+
+  .awe-panel[data-fullscreen="true"] {
+    position: fixed;
+    inset: 0;
+    z-index: var(--awe-z-floating-active);
+  }
+
+  .awe-panel[data-variant="standard"][data-orientation="horizontal"] {
+    flex-direction: row;
+  }
+
+  .awe-panel[data-variant="standard"][data-orientation="horizontal"] > .awe-panel-titlebar {
+    width: 28px;
+    height: 100%;
+    flex-direction: column;
+    padding: 6px 0;
+    border-bottom: 0;
+    border-right: 1px solid var(--awe-border);
+  }
+
+  .awe-panel[data-variant="standard"][data-orientation="horizontal"] > .awe-panel-titlebar .awe-panel-title {
+    flex-direction: column;
+  }
+
+  .awe-panel[data-variant="standard"][data-orientation="horizontal"] > .awe-panel-titlebar .awe-panel-controls {
+    flex-direction: column;
+  }
+
+  .awe-panel-titlebar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    height: 28px;
+    padding: 0 8px;
+    flex-shrink: 0;
+    user-select: none;
+    background: var(--awe-bg-chrome);
+    border-bottom: 1px solid var(--awe-border);
+    color: var(--awe-text-primary);
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  .awe-panel-titlebar[data-draggable="true"] {
+    cursor: move;
+  }
+
+  .awe-panel-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .awe-panel-role-tag {
+    font-size: 9px;
+    font-family: var(--awe-font-mono);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 1px 5px;
+    border-radius: var(--awe-radius-inner);
+    background: var(--awe-accent-soft);
+    color: var(--awe-accent);
+    flex-shrink: 0;
+  }
+
+  .awe-panel-controls {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+
+  .awe-control-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 20px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--awe-radius-inner);
+    background: transparent;
+    color: var(--awe-text-secondary);
+    cursor: pointer;
+    transition: background-color 120ms ease, color 120ms ease;
+  }
+
+  .awe-control-btn:hover {
+    background: var(--awe-bg-hover);
+    color: var(--awe-text-primary);
+  }
+
+  .awe-control-btn--danger:hover {
+    background: var(--awe-danger);
+    color: #ffffff;
+  }
+
+  /* 2. PanelHeader (Tab Strip) */
+  .awe-panel-header {
+    display: flex;
+    align-items: stretch;
+    gap: 2px;
+    min-height: 28px;
+    padding: 2px 4px 0;
+    flex-shrink: 0;
+    background: var(--awe-bg-inset);
+    border-bottom: 1px solid var(--awe-border);
+    user-select: none;
+  }
+
+  .awe-panel-header[data-empty="true"] {
+    display: none;
+  }
+
+  .awe-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 8px;
+    border: 1px solid transparent;
+    border-bottom: 0;
+    border-radius: var(--awe-radius-inner) var(--awe-radius-inner) 0 0;
+    background: transparent;
+    color: var(--awe-text-secondary);
+    font-size: 11px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .awe-tab:hover {
+    background: var(--awe-bg-hover);
+    color: var(--awe-text-primary);
+  }
+
+  .awe-tab[aria-selected="true"] {
+    background: var(--awe-bg-panel);
+    color: var(--awe-text-primary);
+    border-color: var(--awe-border);
+    box-shadow: inset 0 2px 0 var(--awe-accent);
+  }
+
+  .awe-tab-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 14px;
+    border: 0;
+    border-radius: 3px;
+    padding: 0;
+    background: transparent;
+    color: var(--awe-text-muted);
+    cursor: pointer;
+  }
+
+  .awe-tab-close:hover {
+    background: var(--awe-bg-hover);
+    color: var(--awe-text-primary);
+  }
+
+  /* 3. PanelSubheader & 4. PanelHandle */
+  .awe-panel-subheader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 24px;
+    padding: 2px 8px;
+    flex-shrink: 0;
+    background: var(--awe-bg-inset);
+    border-bottom: 1px solid var(--awe-border);
+    color: var(--awe-text-secondary);
+    font-size: 11px;
+  }
+
+  .awe-panel-subheader[data-empty="true"] {
+    display: none;
+  }
+
+  .awe-panel-handle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-width: 18px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: var(--awe-radius-inner);
+    color: var(--awe-text-muted);
+    cursor: grab;
+    touch-action: none;
+    flex-shrink: 0;
+    transition: background-color 120ms ease, color 120ms ease;
+  }
+
+  .awe-panel-handle:hover,
+  .awe-panel-handle[data-armed="true"] {
+    background: var(--awe-accent-soft);
+    color: var(--awe-accent);
+  }
+
+  .awe-panel-handle:active {
+    cursor: grabbing;
+  }
+
+  /* 5. PanelBody (Persistent Light-DOM Host) */
+  .awe-panel-body {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+    background: var(--awe-bg-panel);
+  }
+
+  .awe-body-slot {
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Deep Collapse Rail */
+  .awe-collapse-rail {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    background: var(--awe-bg-chrome);
+    border: 1px solid var(--awe-border);
+    color: var(--awe-text-secondary);
+    cursor: pointer;
+    user-select: none;
+    font-size: 10px;
+    font-weight: 600;
+  }
+
+  .awe-collapse-rail:hover {
+    background: var(--awe-accent-soft);
+    color: var(--awe-accent);
+    border-color: var(--awe-accent);
+  }
+
+  /* ========================================================================
+     5. FLOATING WINDOWS & RESIZE HANDLES
+     ======================================================================== */
+  .awe-floating-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+  }
+
+  .awe-floating-window {
+    position: absolute;
+    top: 0;
+    left: 0;
+    pointer-events: auto;
+    display: flex;
+    flex-direction: column;
+    border-radius: var(--awe-radius-panel);
+    box-shadow: var(--awe-shadow-floating);
+    backdrop-filter: var(--awe-backdrop-filter);
+    overflow: hidden;
+  }
+
+  .awe-floating-window[data-custom-shape="true"] {
+    border-radius: 0;
+    box-shadow: none;
+    background: transparent;
+  }
+
+  .awe-floating-window[data-custom-shape="true"] .awe-panel {
+    border: 0;
+    background: transparent;
+  }
+
+  .awe-resize-handle {
+    position: absolute;
+    z-index: 40;
+    touch-action: none;
+  }
+
+  .awe-resize-handle--n { top: -3px; left: 6px; right: 6px; height: 6px; cursor: ns-resize; }
+  .awe-resize-handle--s { bottom: -3px; left: 6px; right: 6px; height: 6px; cursor: ns-resize; }
+  .awe-resize-handle--e { right: -3px; top: 6px; bottom: 6px; width: 6px; cursor: ew-resize; }
+  .awe-resize-handle--w { left: -3px; top: 6px; bottom: 6px; width: 6px; cursor: ew-resize; }
+  .awe-resize-handle--nw { top: -4px; left: -4px; width: 10px; height: 10px; cursor: nwse-resize; }
+  .awe-resize-handle--ne { top: -4px; right: -4px; width: 10px; height: 10px; cursor: nesw-resize; }
+  .awe-resize-handle--sw { bottom: -4px; left: -4px; width: 10px; height: 10px; cursor: nesw-resize; }
+  .awe-resize-handle--se { bottom: -4px; right: -4px; width: 10px; height: 10px; cursor: nwse-resize; }
+
+  .awe-corner-dot {
+    position: absolute;
+    width: 10px;
+    height: 10px;
+    border-radius: 9999px;
+    background: var(--awe-accent);
+    border: 2px solid var(--awe-bg-panel);
+    z-index: 45;
+    touch-action: none;
+    opacity: 0.75;
+    transition: opacity 120ms ease, transform 120ms ease;
+  }
+
+  .awe-corner-dot:hover {
+    opacity: 1;
+    transform: scale(1.2);
+  }
+
+  /* ========================================================================
+     6. DROP ZONE OVERLAY (Z-Index Tier: 800 Drag HUD)
+     ======================================================================== */
+  .awe-drop-overlay {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: var(--awe-z-drag-hud);
+  }
+
+  .awe-drop-zone-pill {
+    position: fixed;
+    border: 1px dashed var(--awe-border-strong);
+    background: var(--awe-accent-soft);
+    opacity: 0.45;
+    border-radius: var(--awe-radius-inner);
+    transition: opacity 100ms ease, background-color 100ms ease, border-color 100ms ease;
+  }
+
+  .awe-drop-zone-pill[data-active="true"] {
+    opacity: 1;
+    border-style: solid;
+    border-width: 2px;
+    border-color: var(--awe-accent);
+  }
+
+  .awe-drop-ghost {
+    position: fixed;
+    border: 2px solid var(--awe-accent);
+    background: var(--awe-accent-soft);
+    border-radius: var(--awe-radius-control);
+    pointer-events: none;
+  }
+
+  .awe-tab-drop-ring {
+    position: fixed;
+    border: 2px solid var(--awe-accent);
+    background: var(--awe-accent-soft);
+    border-radius: var(--awe-radius-control);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--awe-accent);
+    font-size: 11px;
+    font-weight: 700;
+  }
+
+  /* ========================================================================
+     7. POPOUT WINDOW CHROME
+     ======================================================================== */
+  .awe-popout-root {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    background: var(--awe-bg-canvas);
+    color: var(--awe-text-primary);
+    font-family: var(--awe-font-ui);
+    overflow: hidden;
+  }
+
+  .awe-popout-restore-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 8px;
+    border: 1px solid var(--awe-border-strong);
+    border-radius: var(--awe-radius-inner);
+    background: var(--awe-accent-soft);
+    color: var(--awe-accent);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .awe-popout-restore-btn:hover {
+    background: var(--awe-accent);
+    color: var(--awe-accent-contrast);
+  }
+
+  /* ========================================================================
+     8. TRANSITIONS, HOST DRAG REGIONS, TOUCH HIT-SLOP & SCROLLBARS
+     ======================================================================== */
+  .awe-leaf {
+    transition:
+      flex-grow var(--awe-transition-duration) var(--awe-transition-easing),
+      flex-basis var(--awe-transition-duration) var(--awe-transition-easing),
+      width var(--awe-transition-duration) var(--awe-transition-easing),
+      height var(--awe-transition-duration) var(--awe-transition-easing),
+      transform var(--awe-transition-duration) var(--awe-transition-easing),
+      opacity var(--awe-transition-duration) var(--awe-transition-easing);
+  }
+
+  [data-awe-resizing="true"] .awe-leaf,
+  [data-awe-dragging="true"] .awe-leaf,
+  [data-awe-animated="false"] .awe-leaf {
+    transition: none !important;
+  }
+
+  [data-awe-css-drag-region="true"] {
+    -webkit-app-region: drag;
+    app-region: drag;
+  }
+
+  [data-awe-css-drag-region="true"] button,
+  [data-awe-css-drag-region="true"] a,
+  [data-awe-css-drag-region="true"] input,
+  [data-awe-css-drag-region="true"] select,
+  [data-awe-css-drag-region="true"] textarea,
+  [data-awe-css-drag-region="true"] [role="button"],
+  [data-awe-css-drag-region="true"] [data-dock-handle="true"],
+  [data-awe-css-drag-region="true"] [data-awe-no-drag="true"],
+  [data-awe-css-drag-region="true"] .awe-window-btn,
+  [data-awe-css-drag-region="true"] .awe-traffic-btn,
+  [data-awe-css-drag-region="true"] .awe-control-btn {
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
+  }
+
+  :is([data-awe-touch-mode="true"], [data-awe-simulated-touch="true"]) [data-awe-handle="true"],
+  :is([data-awe-touch-mode="true"], [data-awe-simulated-touch="true"]) [data-awe-seam-handle="true"],
+  :is([data-awe-touch-mode="true"], [data-awe-simulated-touch="true"]) [data-awe-collapse-rail="true"] {
+    position: relative;
+    touch-action: none;
+  }
+
+  :is([data-awe-touch-mode="true"], [data-awe-simulated-touch="true"]) [data-awe-handle="true"]::after {
+    content: "";
+    position: absolute;
+    inset: -10px -8px;
+  }
+
+  :is([data-awe-touch-mode="true"], [data-awe-simulated-touch="true"]) [data-awe-seam-handle="true"]::after {
+    content: "";
+    position: absolute;
+    inset: -14px;
+  }
+
+  :is([data-awe-touch-mode="true"], [data-awe-simulated-touch="true"]) .awe-control-btn,
+  :is([data-awe-touch-mode="true"], [data-awe-simulated-touch="true"]) .awe-window-btn {
+    min-width: 36px;
+    min-height: 36px;
+    touch-action: manipulation;
+  }
+
+  .awe-scroll-hidden {
+    overflow: auto;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .awe-scroll-hidden::-webkit-scrollbar {
+    display: none;
+  }
+
+  .awe-scroll-thin {
+    overflow: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--awe-border-strong) transparent;
+  }
+}

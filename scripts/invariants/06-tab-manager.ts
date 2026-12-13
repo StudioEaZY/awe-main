@@ -106,7 +106,7 @@ export function runTabManagerSuite() {
       floatingPos: { x: 120, y: 140, width: 300, height: 260, zIndex: 5 },
     };
 
-    const activeTab = stackPanel.state.tabs[1];
+    const activeTab = stackPanel.state!.tabs[1];
     const peeled = TabManager.createPeeledTabPanel(stackPanel, activeTab);
 
     if (peeled.id !== 'tab-outline' || peeled.title !== 'Document Outline' || peeled.type !== 'outline') {

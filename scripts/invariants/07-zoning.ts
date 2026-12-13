@@ -1,6 +1,6 @@
 import { it, suiteHeader, runIfDirect } from './harness';
 import { createSeamLayoutEngine } from '../../src/toolkit/seamEngineAdapter';
-import { createClassicIdeLayoutEngine, createTabbedStackEngine } from '../../src/toolkit-extended/engines';
+import { createClassicIdeLayoutEngine, createTabbedStackEngine } from '../../src/demos/shared-kit/engines';
 import { globalVisualizerRegistry } from '../../src/toolkit/engine/visualizerRegistry';
 import {
   SEAM_EDGE_LINE_VISUALIZER_ID,

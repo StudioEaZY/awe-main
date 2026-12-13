@@ -1,7 +1,7 @@
 import { it, suiteHeader, runIfDirect } from './harness';
 import { createPopoutChannel } from '../../src/toolkit/popoutChannel';
 import { globalCommandRegistry } from '../../src/toolkit/CommandRegistry';
-import '../../src/toolkit-extended/defaultCommands';
+import '../../src/demos/shared-kit/defaultCommands';
 
 export function runPopoutIpcSuite() {
   suiteHeader(11, 'Independent Window Popout & Cross-Window IPC');

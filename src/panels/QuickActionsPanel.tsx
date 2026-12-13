@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Copy, Scissors, ClipboardPaste, Group, Trash2 } from 'lucide-react';
-import { StandardPanelShell } from '../toolkit-extended';
+import { StandardPanelShell } from '../demos/shared-kit';
 
 const QUICK_VERTICAL_SIZE = { width: 46, height: 220 } as const;
 const QUICK_HORIZONTAL_SIZE = { width: 220, height: 42 } as const;

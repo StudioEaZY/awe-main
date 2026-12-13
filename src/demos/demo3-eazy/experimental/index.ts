@@ -1,5 +1,5 @@
 import React from 'react';
-import { globalHeaderRegistry } from '../../../toolkit-extended/headers';
+import { globalHeaderRegistry } from '../../shared-kit/headers';
 import { globalPanelRegistry } from '../../../toolkit/PanelRegistry';
 import { CyberHudHeader } from './CyberHudHeader';
 import { CyberHudPanel } from './CyberHudPanel';

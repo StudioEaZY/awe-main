@@ -27,7 +27,7 @@ import {
   GripHorizontal,
 } from 'lucide-react';
 import { usePanelContext } from '../toolkit/WorkspaceContext';
-import { StandardPanelShell } from '../toolkit-extended';
+import { StandardPanelShell } from '../demos/shared-kit';
 
 interface ToolItem {
   id: string;
@@ -98,7 +98,10 @@ export default function GraphicToolsPanel() {
   const isHorizontal = panelCtx?.panel?.state?.orientation === 'row';
 
   const horizontalToolsSize = React.useMemo(
-    () => ({ width: Math.max(420, TOOLS.length * 36 + 20), height: 46 }),
+    () => (rows: number) => ({
+      width: Math.max(260, (rows > 1 ? Math.ceil(TOOLS.length / 2) : TOOLS.length) * 36 + 24),
+      height: rows > 1 ? 80 : 46,
+    }),
     []
   );
   const verticalToolsSize = React.useMemo(
@@ -108,6 +111,21 @@ export default function GraphicToolsPanel() {
     }),
     []
   );
+
+  // Keep internal 1/2 col (or 1/2 row) layout synchronized when user drags a discrete seam handle
+  useEffect(() => {
+    const el = wrapperRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver((entries) => {
+      const r = entries[0]?.contentRect;
+      if (!r || r.width <= 0 || r.height <= 0) return;
+      if (panelCtx?.panel?.zone === 'floating') return;
+      const shouldDouble = isHorizontal ? r.height >= 64 : r.width >= 64;
+      setIsDoubleColumn((prev) => (prev === shouldDouble ? prev : shouldDouble));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [isHorizontal, panelCtx?.panel?.zone]);
 
   // Click outside to close submenus
   useEffect(() => {
@@ -153,11 +171,12 @@ export default function GraphicToolsPanel() {
       ref={wrapperRef}
       style={{
         maxWidth: isHorizontal ? undefined : panelCtx?.panel?.zone === 'floating' ? undefined : isDoubleColumn ? 80 : 46,
+        maxHeight: isHorizontal && panelCtx?.panel?.zone !== 'floating' ? (isDoubleColumn ? 80 : 46) : undefined,
       }}
       className={`w-full max-w-full min-w-0 h-full flex ${isHorizontal ? 'flex-row items-center px-1' : 'flex-col items-center'} bg-white dark:bg-[#151515] text-neutral-600 dark:text-neutral-400 p-1 relative font-sans overflow-hidden`}
     >
       {/* Tools Grid */}
-      <div className={`${isHorizontal ? 'flex flex-row gap-[2px]' : `grid gap-[2px] w-full max-w-full justify-items-center ${isDoubleColumn ? 'grid-cols-2' : 'grid-cols-1'}`}`}>
+      <div className={`${isHorizontal ? (isDoubleColumn ? 'grid grid-rows-2 grid-flow-col gap-[2px]' : 'flex flex-row gap-[2px]') : `grid gap-[2px] w-full max-w-full justify-items-center ${isDoubleColumn ? 'grid-cols-2' : 'grid-cols-1'}`}`}>
         {TOOLS.map((tool) => {
           // If it's a group, find the currently selected subtool to use as its icon
           let ActiveIcon = tool.icon;
@@ -234,20 +253,25 @@ export default function GraphicToolsPanel() {
 
       <div className="flex-1" />
 
-      {!isHorizontal && (
-        <div
-          style={{ maxWidth: isDoubleColumn ? 72 : 38 }}
-          className="w-full max-w-full min-w-0 flex justify-center items-center mt-2 pt-2 border-t border-neutral-200 dark:border-neutral-800 shrink-0 overflow-hidden"
+      <div
+        style={{
+          maxWidth: isHorizontal ? 32 : isDoubleColumn ? 72 : 38,
+          maxHeight: isHorizontal ? (isDoubleColumn ? 72 : 38) : undefined,
+        }}
+        className={
+          isHorizontal
+            ? 'h-full flex justify-center items-center ml-2 pl-2 border-l border-neutral-200 dark:border-neutral-800 shrink-0 overflow-hidden'
+            : 'w-full max-w-full min-w-0 flex justify-center items-center mt-2 pt-2 border-t border-neutral-200 dark:border-neutral-800 shrink-0 overflow-hidden'
+        }
+      >
+        <button
+          onClick={() => setIsDoubleColumn(!isDoubleColumn)}
+          className="w-full h-full flex justify-center items-center p-1 hover:bg-neutral-100 dark:hover:bg-[#222] rounded text-neutral-400 transition-colors cursor-pointer"
+          title={isHorizontal ? 'Toggle Row Layout' : 'Toggle Column Layout'}
         >
-          <button
-            onClick={() => setIsDoubleColumn(!isDoubleColumn)}
-            className="w-full max-w-full min-w-0 flex justify-center py-1 hover:bg-neutral-100 dark:hover:bg-[#222] rounded text-neutral-400 transition-colors cursor-pointer"
-            title="Toggle Column Layout"
-          >
-            {isDoubleColumn ? <ChevronsRight size={14} /> : <ChevronsLeft size={14} />}
-          </button>
-        </div>
-      )}
+          {isDoubleColumn ? <ChevronsRight size={14} /> : <ChevronsLeft size={14} />}
+        </button>
+      </div>
     </div>
     </StandardPanelShell>
   );

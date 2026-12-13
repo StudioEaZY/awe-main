@@ -3,8 +3,8 @@ import Demo1App from './demos/demo1-classic/Demo1App';
 import Demo3App from './demos/demo3-eazy/Demo3App';
 import { DevRoot } from './dev';
 import { useViewController } from './hooks/useViewController';
-import { TouchModeProvider, RadialHoldIndicator } from './toolkit-extended/touch-mode';
-import { GlobalMenuBar } from './toolkit-extended/platform';
+import { TouchModeProvider, RadialHoldIndicator } from './demos/shared-kit/touch-mode';
+import { GlobalMenuBar } from './demos/shared-kit/platform';
 import { globalPlatformRegistry, PlatformConfig } from './toolkit/platform';
 
 export default function App() {

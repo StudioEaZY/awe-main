@@ -4,7 +4,7 @@ import {
   createLocalStoragePersistenceAdapter,
   sanitizePanelsForStorage,
   isValidSnapshot,
-} from '../../src/toolkit-extended/persistence/LocalStoragePersistenceAdapter';
+} from '../../src/demos/shared-kit/persistence/LocalStoragePersistenceAdapter';
 import { WorkspaceLayoutSnapshot } from '../../src/toolkit/persistence';
 
 export function runPersistenceSuite() {

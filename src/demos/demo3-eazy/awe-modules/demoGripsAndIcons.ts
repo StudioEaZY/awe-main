@@ -1,5 +1,5 @@
 import React from 'react';
-import { defineAweModule } from '../../../toolkit-extended/modules';
+import { defineAweModule } from '../../shared-kit/modules';
 
 /**
  * Canonical Demo 3 `awe-modules` extension demonstrating how any app extends

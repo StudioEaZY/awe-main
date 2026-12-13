@@ -12,7 +12,7 @@ import {
   Image as LucideImage,
   Brush,
 } from 'lucide-react';
-import { setIconOverride } from '../toolkit-extended/iconRegistry';
+import { setIconOverride } from './shared-kit/iconRegistry';
 
 let registered = false;
 

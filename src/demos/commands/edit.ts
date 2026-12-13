@@ -1,5 +1,5 @@
 import { CommandDef, CommandContext } from '../../toolkit/CommandRegistry';
-import { globalActionTargetRegistry, globalTransactionHistoryStore } from '../../toolkit-extended';
+import { globalActionTargetRegistry, globalTransactionHistoryStore } from '../shared-kit';
 
 /**
  * Demo Edit & Document Canvas Commands
@@ -65,7 +65,7 @@ export const DEMO_EDIT_COMMANDS: CommandDef[] = [
       Boolean(globalActionTargetRegistry.get(ctx.focusedPanelId)?.canCut?.()),
     handler: (ctx: CommandContext) => {
       const target = globalActionTargetRegistry.get(ctx.focusedPanelId);
-      if (target?.canCut ? target.canCut() : Boolean(target?.cut)) {
+      if (target && (target.canCut ? target.canCut() : Boolean(target.cut))) {
         target.cut?.();
       }
     },
@@ -85,7 +85,7 @@ export const DEMO_EDIT_COMMANDS: CommandDef[] = [
       Boolean(globalActionTargetRegistry.get(ctx.focusedPanelId)?.canCopy?.()),
     handler: (ctx: CommandContext) => {
       const target = globalActionTargetRegistry.get(ctx.focusedPanelId);
-      if (target?.canCopy ? target.canCopy() : Boolean(target?.copy)) {
+      if (target && (target.canCopy ? target.canCopy() : Boolean(target.copy))) {
         target.copy?.();
       }
     },
@@ -105,7 +105,7 @@ export const DEMO_EDIT_COMMANDS: CommandDef[] = [
       Boolean(globalActionTargetRegistry.get(ctx.focusedPanelId)?.canPaste?.()),
     handler: (ctx: CommandContext) => {
       const target = globalActionTargetRegistry.get(ctx.focusedPanelId);
-      if (target?.canPaste ? target.canPaste() : Boolean(target?.paste)) {
+      if (target && (target.canPaste ? target.canPaste() : Boolean(target.paste))) {
         target.paste?.();
       }
     },
@@ -125,7 +125,7 @@ export const DEMO_EDIT_COMMANDS: CommandDef[] = [
       Boolean(globalActionTargetRegistry.get(ctx.focusedPanelId)?.canDelete?.()),
     handler: (ctx: CommandContext) => {
       const target = globalActionTargetRegistry.get(ctx.focusedPanelId);
-      if (target?.canDelete ? target.canDelete() : Boolean(target?.delete)) {
+      if (target && (target.canDelete ? target.canDelete() : Boolean(target.delete))) {
         target.delete?.();
       }
     },
@@ -145,7 +145,7 @@ export const DEMO_EDIT_COMMANDS: CommandDef[] = [
       Boolean(globalActionTargetRegistry.get(ctx.focusedPanelId)?.canDuplicate?.()),
     handler: (ctx: CommandContext) => {
       const target = globalActionTargetRegistry.get(ctx.focusedPanelId);
-      if (target?.canDuplicate ? target.canDuplicate() : Boolean(target?.duplicate)) {
+      if (target && (target.canDuplicate ? target.canDuplicate() : Boolean(target.duplicate))) {
         target.duplicate?.();
       }
     },
@@ -165,7 +165,7 @@ export const DEMO_EDIT_COMMANDS: CommandDef[] = [
       Boolean(globalActionTargetRegistry.get(ctx.focusedPanelId)?.canSelectAll?.()),
     handler: (ctx: CommandContext) => {
       const target = globalActionTargetRegistry.get(ctx.focusedPanelId);
-      if (target?.canSelectAll ? target.canSelectAll() : Boolean(target?.selectAll)) {
+      if (target && (target.canSelectAll ? target.canSelectAll() : Boolean(target.selectAll))) {
         target.selectAll?.();
       }
     },

@@ -600,7 +600,7 @@ export default function FloatingWindow({
         onDockDragStart={(e, override) =>
           externalDragStart && externalDragStart(e, override || panel)
         }
-        onDock={onDock}
+        onDock={(id, zone) => onDock(id, zone as "left" | "right" | "bottom" | "center")}
         onToggleFullScreen={onToggleFullScreen}
         onPopout={onPopout}
         onToggleCollapse={onToggleCollapse}
@@ -931,7 +931,7 @@ export default function FloatingWindow({
                     onDockDragStart={(e, override) =>
                       externalDragStart && externalDragStart(e, override || panel)
                     }
-                    onDock={onDock}
+                    onDock={(id, zone) => onDock(id, zone as "left" | "right" | "bottom" | "center")}
                     onToggleFullScreen={onToggleFullScreen}
                     onPopout={onPopout}
                     onToggleCollapse={onToggleCollapse}

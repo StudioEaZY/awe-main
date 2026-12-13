@@ -17,10 +17,13 @@ export default defineConfig(() => {
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
-        '@awe/core/engine': path.resolve(__dirname, 'src/toolkit/engine/index.ts'),
-        '@awe/core/styles.css': path.resolve(__dirname, 'src/toolkit/styles.css'),
-        '@awe/core': path.resolve(__dirname, 'src/toolkit/index.ts'),
-        '@awe/extended': path.resolve(__dirname, 'src/toolkit-extended/index.ts'),
+        '@awe/core/engine': path.resolve(__dirname, 'packages/awe-core/engine.ts'),
+        '@awe/core/shapes': path.resolve(__dirname, 'packages/awe-core/shapes.ts'),
+        '@awe/core': path.resolve(__dirname, 'packages/awe-core/index.ts'),
+        '@awe/dom/styles.css': path.resolve(__dirname, 'packages/awe-dom/src/styles/awe.css'),
+        '@awe/dom': path.resolve(__dirname, 'packages/awe-dom/index.ts'),
+        '@awe/react': path.resolve(__dirname, 'packages/awe-react/index.ts'),
+        '@awe/svelte': path.resolve(__dirname, 'packages/awe-svelte/index.ts'),
         '@awe-modules': path.resolve(__dirname, 'src/demos/demo3-eazy/awe-modules'),
       },
     },

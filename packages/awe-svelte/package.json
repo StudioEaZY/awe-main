@@ -1,0 +1,21 @@
+{
+  "name": "@awe/svelte",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./AweWorkspace.svelte": "./dist/AweWorkspace.svelte"
+  },
+  "peerDependencies": {
+    "@awe/core": "2.0.0",
+    "@awe/dom": "2.0.0",
+    "svelte": ">=5.0.0"
+  }
+}

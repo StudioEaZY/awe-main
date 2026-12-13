@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { SceneElement } from '../types';
 import { Maximize2, Minimize2, Move, Plus, Type, Square, Circle as CircleIcon, Trash2, LayoutGrid } from 'lucide-react';
-import { useActionTarget, globalActiveContextStore, globalTransactionHistoryStore } from '../toolkit-extended';
+import { useActionTarget, globalActiveContextStore, globalTransactionHistoryStore } from '../demos/shared-kit';
 
 interface ViewportPanelProps {
   elements: SceneElement[];

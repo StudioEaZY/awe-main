@@ -7,8 +7,22 @@ This document specifies the technical design, directory structure, and separatio
 ## 🏗️ DIRECTORY STRUCTURE & DEPENDENCY GRAPH
 
 ```
+packages/
+├── awe-core/                     <--- TIER 0: PURE TS ENGINE (Zero React, DOM, Tailwind, Lucide)
+│   └── src/
+│       ├── engine/               <--- SeamGrid, SeamZoneEngine, WorkspaceEngine, ViewLifetimeManager
+│       ├── shapes/               <--- ShapeRegistry, splineMath, circleMath, CIRCLE_SHAPE_ADAPTER
+│       ├── spatial/              <--- TabManager, CollapseManager, DockCancellation, touchSlop, dpi
+│       ├── registries/           <--- WorkspaceController contracts, CommandRegistry, PanelRegistry (AweContentRenderer)
+│       ├── history/              <--- TransactionHistoryStore, WorkspaceHistoryAdapter, InterleavedHistoryCoordinator
+│       ├── platform.ts           <--- HostWindowBridge, createTauriHostBridge, PopoutWindowSpec
+│       └── WorkspaceController.ts <--- Headless pub/sub store with opt-out history & safe popout rollback
+├── awe-dom/                      <--- TIER 1: LIGHT-DOM CONTAINERS + FLAT awe.css (Zero Framework Deps)
+├── awe-react/                    <--- Thin React 18/19 createPortal adapter (<AweWorkspace>, useAwePanel)
+└── awe-svelte/                   <--- Thin Svelte 5 mount() adapter (createSvelteRenderer, AweWorkspace.svelte)
+
 src/
-├── toolkit/                      <--- TIER 1: BAREMETAL CORE (Pure layout, spatial, windowing)
+├── toolkit/                      <--- Legacy React shell re-exporting unified singletons from packages/awe-core/src/
 │   ├── engine/                    <--- HEADLESS CORE (Zero React/Zustand/Lucide imports)
 │   │   ├── types.ts               <--- CorePanelDescriptor, SeamGrid, SeamZone, SeamDropPolicy, SeamZoneRule
 │   │   ├── layoutEngineAdapter.ts <--- Engine-agnostic LayoutEngineAdapter (enables 100% tree-shaking)

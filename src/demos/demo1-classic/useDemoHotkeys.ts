@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { globalCommandRegistry } from '../../toolkit/CommandRegistry';
 import { registerSharedPanels } from '../shared-registry';
-import { registerDefaultCommands } from '../../toolkit-extended/defaultCommands';
+import { registerDefaultCommands } from '../shared-kit/defaultCommands';
 import { LogMessage } from '../../types';
 
 interface UseDemoHotkeysOptions {

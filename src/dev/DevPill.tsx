@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { BookOpen, GripVertical, Wrench, Smartphone } from 'lucide-react';
-import { useTouchMode } from '../toolkit-extended/touch-mode';
+import { useTouchMode } from '../demos/shared-kit/touch-mode';
 
 interface DevPillProps {
   onOpenMenu: () => void;

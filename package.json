@@ -13,8 +13,10 @@
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
     "build": "vite build",
+    "build:packages": "tsx scripts/build-packages.ts",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
+    "typecheck:strict": "tsc -p tsconfig.packages.json --noEmit && tsc --noEmit --strict",
     "test:architecture": "tsx scripts/verify-architecture.ts",
     "test:invariants": "tsx scripts/test-engine-invariants.ts",
     "test:invariants:roles": "tsx scripts/invariants/01-panel-roles.ts",
@@ -41,7 +43,7 @@
     "test:invariants:seam-profiles": "tsx scripts/invariants/19d-seam-profiles-and-rules.ts",
     "test:unslop": "tsx scripts/run-unslop.ts",
     "test": "tsx scripts/verify-architecture.ts && tsx scripts/test-engine-invariants.ts && npm run test:unslop",
-    "lint": "tsx scripts/verify-architecture.ts && tsx scripts/test-engine-invariants.ts && npm run test:unslop && tsc --noEmit"
+    "lint": "tsx scripts/verify-architecture.ts && tsx scripts/test-engine-invariants.ts && npm run test:unslop && npm run typecheck:strict"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
@@ -61,8 +63,10 @@
   "devDependencies": {
     "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",
+    "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
     "esbuild": "^0.25.0",
+    "svelte": "^5.61.0",
     "tailwindcss": "^4.1.14",
     "tsx": "^4.21.0",
     "typescript": "~5.8.2",

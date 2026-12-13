@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Panel } from '../../toolkit/types';
-import { CirclePanel, CircleRadialItem, CircleHeaderPlacement } from '../../toolkit-extended/circle-panel';
+import { CirclePanel, CircleRadialItem, CircleHeaderPlacement } from '../../demos/shared-kit/circle-panel';
 import { useWorkspace, usePanelContext } from '../../toolkit/WorkspaceContext';
 
 export interface RadialPalettePanelProps {

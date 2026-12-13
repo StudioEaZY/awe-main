@@ -1,1 +1,1 @@
-export * from '../../src/toolkit/index';
+export * from './src/index';

@@ -20,19 +20,29 @@
         "./*"
       ],
       "@awe/core": [
-        "./src/toolkit/index.ts"
+        "./packages/awe-core/index.ts"
       ],
       "@awe/core/engine": [
-        "./src/toolkit/engine/index.ts"
+        "./packages/awe-core/engine.ts"
       ],
-      "@awe/core/styles.css": [
-        "./src/toolkit/styles.css"
+      "@awe/core/shapes": [
+        "./packages/awe-core/shapes.ts"
       ],
-      "@awe/extended": [
-        "./src/toolkit-extended/index.ts"
+      "@awe/dom": [
+        "./packages/awe-dom/index.ts"
+      ],
+      "@awe/dom/styles.css": [
+        "./packages/awe-dom/src/styles/awe.css"
+      ],
+      "@awe/react": [
+        "./packages/awe-react/index.ts"
+      ],
+      "@awe/svelte": [
+        "./packages/awe-svelte/index.ts"
       ]
     },
     "allowImportingTsExtensions": true,
     "noEmit": true
-  }
+  },
+  "exclude": ["node_modules", "dist", "examples", "packages/*/dist"]
 }

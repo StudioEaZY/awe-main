@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Activity, Server, Database, CheckCircle, Wifi, Lock } from 'lucide-react';
 import { useWorkspace } from '../toolkit/WorkspaceContext';
-import { StandardPanelShell } from '../toolkit-extended';
+import { StandardPanelShell } from '../demos/shared-kit';
 
 const STATUS_ROW_SIZE = { width: 420, height: 32 } as const;
 const STATUS_COL_SIZE = { width: 48, height: 32 } as const;

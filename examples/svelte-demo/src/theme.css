@@ -1,0 +1,47 @@
+html,
+body,
+#app {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.svelte-pane {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+  box-sizing: border-box;
+  font-size: 13px;
+}
+
+.svelte-btn {
+  padding: 6px 10px;
+  border-radius: var(--awe-radius-control);
+  border: 1px solid var(--awe-border-strong);
+  background: var(--awe-bg-elevated);
+  color: var(--awe-text-primary);
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.svelte-btn:hover {
+  border-color: var(--awe-accent);
+}
+
+.svelte-btn--primary {
+  background: var(--awe-accent);
+  color: var(--awe-accent-contrast);
+  border-color: transparent;
+}
+
+.svelte-input {
+  padding: 6px 8px;
+  border-radius: var(--awe-radius-inner);
+  border: 1px solid var(--awe-border-strong);
+  background: var(--awe-bg-inset);
+  color: var(--awe-text-primary);
+}

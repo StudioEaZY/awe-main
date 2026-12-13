@@ -8,16 +8,15 @@ import WorkspaceLayout from '../../toolkit/WorkspaceLayout';
 // Import app panels and shared dependencies
 import { DemoAppContext } from '../../DemoAppContext';
 import { registerSharedPanels } from '../shared-registry';
-import PanelCreatorModal, { PanelOption } from '../../toolkit-extended/labs/panel-creator/PanelCreatorModal';
+import PanelCreatorModal, { PanelOption } from '../shared-kit/labs/panel-creator/PanelCreatorModal';
 import { PluginManagerModal } from '../plugins';
 import { CommandDef } from '../../toolkit/CommandRegistry';
 import { DEMO_PAYLOAD_OPTIONS } from '../demoPayloadOptions';
-import { usePanelContextMenu } from '../../toolkit-extended/PanelContextMenu';
-import { createLocalStoragePersistenceAdapter } from '../../toolkit-extended/persistence/LocalStoragePersistenceAdapter';
+import { usePanelContextMenu } from '../shared-kit/PanelContextMenu';
+import { createLocalStoragePersistenceAdapter } from '../shared-kit/persistence/LocalStoragePersistenceAdapter';
 import {
   DEFAULT_VISUALIZER_IDS,
   HistoryBoundaryToast,
-  PopoutPanelContainer,
   UseWorkspaceHistoryReturn,
   WorkspaceHistoryProvider,
   createClassicIdeLayoutEngine,
@@ -25,7 +24,8 @@ import {
   loadAweModules,
   registerDefaultVisualizers,
   useWorkspaceHistory,
-} from '../../toolkit-extended';
+} from '../shared-kit';
+import { getGlobalPopoutChannel, isProtectedAppFramePanel, Panel } from '../../toolkit';
 
 // Modular SoC slices
 import { SYSTEM_LAYOUTS } from './constants';
@@ -33,10 +33,76 @@ import { useCanvasState } from './useCanvasState';
 import { useConsoleCommands } from './useConsoleCommands';
 import { useDemoHotkeys } from './useDemoHotkeys';
 
+const POPOUT_APP_ROOT_ID = 'popout-app-root';
+
+function buildPopoutSystemLayouts(params: URLSearchParams): typeof SYSTEM_LAYOUTS {
+  const panelId = params.get('panelId') || `popout-${Date.now()}`;
+  const panelType = params.get('panelType') || 'standard';
+  const title = params.get('title') || 'Popout Window';
+  const variant = (params.get('variant') as Panel['variant']) || 'standard';
+  const headerVariant = (params.get('headerVariant') as Panel['headerVariant']) || 'default';
+
+  let savedPanel: Partial<Panel> | null = null;
+  let savedChildren: Panel[] = [];
+  if (typeof window !== 'undefined' && window.localStorage) {
+    try {
+      const raw = window.localStorage.getItem(`awe_popout_panel_${panelId}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        savedPanel = parsed.panel ?? parsed;
+        if (Array.isArray(parsed.children)) {
+          savedChildren = parsed.children;
+        }
+      }
+    } catch {}
+  }
+
+  const rootPanel: Panel = {
+    ...(savedPanel as Panel | undefined),
+    id: panelId,
+    type: savedPanel?.type ?? panelType,
+    title: savedPanel?.title ?? title,
+    parentId: POPOUT_APP_ROOT_ID,
+    zone: 'center',
+    variant: savedPanel?.variant ?? variant,
+    headerVariant: savedPanel?.headerVariant ?? headerVariant,
+    floatingPos: undefined,
+    state: savedPanel?.state ?? {},
+  };
+
+  return [
+    {
+      id: 'popout-workspace',
+      name: `${rootPanel.title} (Window)`,
+      isSystem: true,
+      leftWidth: 0,
+      rightWidth: 0,
+      bottomHeight: 0,
+      panels: [
+        {
+          id: POPOUT_APP_ROOT_ID,
+          title: rootPanel.title,
+          type: 'app-frame',
+          zone: 'center',
+          headerVariant: 'app-shell',
+        },
+        rootPanel,
+        ...savedChildren,
+      ],
+    },
+  ];
+}
+
 export default function Demo3App() {
   const urlParams = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '');
   const isPopoutMode = urlParams.get('popout') === 'true';
-  const popoutPanelType = urlParams.get('panelType');
+  const popoutPanelId = urlParams.get('panelId') || '';
+
+  const activeSystemLayouts = useMemo(
+    () => (isPopoutMode ? buildPopoutSystemLayouts(urlParams) : SYSTEM_LAYOUTS),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [isPopoutMode, popoutPanelId]
+  );
 
   // Logging and terminal CLI hook
   const { logs, log, handleExecuteCommand, clearLogs } = useConsoleCommands();
@@ -56,9 +122,9 @@ export default function Demo3App() {
     handleOpenFile,
   } = useCanvasState(log, () => historyRef.current?.recordDocumentChange());
 
-  // Persistence adapter from Extended
+  // Persistence adapter from Extended (disabled in popout windows so main workspace snapshot stays clean)
   const persistenceAdapter = useRef(
-    createLocalStoragePersistenceAdapter({ storagePrefix: 'awe_demo3_eazy' })
+    isPopoutMode ? undefined : createLocalStoragePersistenceAdapter({ storagePrefix: 'awe_demo3_eazy' })
   ).current;
 
   // Call-site LayoutEngineAdapter selection (tree-shakeable SeamGrid vs ClassicIDE vs TabbedStack)
@@ -68,24 +134,24 @@ export default function Demo3App() {
   const layoutEngine = useMemo(() => {
     if (engineKind === 'classic-ide') {
       return createClassicIdeLayoutEngine({
-        leftWidth: SYSTEM_LAYOUTS[0].leftWidth,
-        rightWidth: SYSTEM_LAYOUTS[0].rightWidth,
-        bottomHeight: SYSTEM_LAYOUTS[0].bottomHeight,
+        leftWidth: activeSystemLayouts[0].leftWidth,
+        rightWidth: activeSystemLayouts[0].rightWidth,
+        bottomHeight: activeSystemLayouts[0].bottomHeight,
       });
     }
     if (engineKind === 'tabbed-stack') {
       return createTabbedStackEngine();
     }
     return createSeamLayoutEngine({
-      initialPanels: SYSTEM_LAYOUTS[0].panels,
+      initialPanels: activeSystemLayouts[0].panels,
       profileId: pendingSeamProfileRef.current ?? undefined,
     });
-  }, [engineKind]);
+  }, [engineKind, activeSystemLayouts]);
 
   // Workspace layout state engine (delegates entirely to injected LayoutEngineAdapter)
   const workspace = useWorkspaceState({
-    systemLayouts: SYSTEM_LAYOUTS,
-    defaultActiveLayoutId: 'preset-eazy-v9',
+    systemLayouts: activeSystemLayouts,
+    defaultActiveLayoutId: activeSystemLayouts[0].id,
     persistenceAdapter,
     layoutEngine,
     onLog: log,
@@ -272,17 +338,95 @@ export default function Demo3App() {
     handleOpenPanelCreator,
   ]);
 
-  if (isPopoutMode && popoutPanelType) {
+  const handleDockPopoutBackToMain = useCallback(() => {
+    if (!isPopoutMode || typeof window === 'undefined') return;
+    const channel = getGlobalPopoutChannel();
+    const live = workspaceRef.current.panels.filter((p) => !isProtectedAppFramePanel(p));
+    const rootPanel = live.find((p) => p.id === popoutPanelId) ?? live[0];
+    if (rootPanel) {
+      const children = live
+        .filter((p) => p.id !== rootPanel.id)
+        .map((p) =>
+          p.parentId === POPOUT_APP_ROOT_ID
+            ? {
+                ...p,
+                parentId: undefined,
+                zone: 'floating' as const,
+                floatingPos: p.floatingPos ?? { x: 180, y: 140, width: 360, height: 280, zIndex: 650 },
+              }
+            : p
+        );
+      const restoredRoot: Panel = {
+        ...rootPanel,
+        parentId: undefined,
+        zone: 'floating',
+        floatingPos: rootPanel.floatingPos ?? {
+          x: 160,
+          y: 120,
+          width: window.innerWidth,
+          height: window.innerHeight,
+          zIndex: 650,
+        },
+      };
+      const payload = {
+        type: 'RETURN_PANEL' as const,
+        panelId: restoredRoot.id,
+        panelType: restoredRoot.type,
+        panelTitle: restoredRoot.title,
+        targetZone: 'floating' as const,
+        width: window.innerWidth,
+        height: window.innerHeight,
+        state: restoredRoot.state,
+        panel: restoredRoot,
+        children,
+      };
+      channel.publish(payload);
+      if (window.opener) {
+        try {
+          window.opener.postMessage(payload, '*');
+        } catch {}
+      }
+    }
+    try {
+      window.localStorage?.removeItem(`awe_popout_panel_${popoutPanelId}`);
+    } catch {}
+    setTimeout(() => window.close(), 120);
+  }, [isPopoutMode, popoutPanelId]);
+
+  React.useEffect(() => {
+    if (!isPopoutMode) return;
     registerSharedPanels();
-    return (
-      <DemoAppContext.Provider value={demoContextValue}>
-        <PopoutPanelContainer />
-      </DemoAppContext.Provider>
-    );
-  }
+    const channel = getGlobalPopoutChannel();
+    const unsub = channel.subscribe((ev) => {
+      if ((ev.type === 'CLOSE_POPOUT' || ev.type === 'POPOUT_RESTORE_ACK') && ev.panelId === popoutPanelId) {
+        window.close();
+      }
+    });
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'r') {
+        e.preventDefault();
+        handleDockPopoutBackToMain();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      unsub();
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [isPopoutMode, popoutPanelId, handleDockPopoutBackToMain]);
 
   return (
     <DemoAppContext.Provider value={demoContextValue}>
+      {isPopoutMode && (
+        <button
+          type="button"
+          onClick={handleDockPopoutBackToMain}
+          title="Dock Back to Main Window (Ctrl+Shift+R)"
+          className="fixed top-1.5 right-3 z-[1050] px-2.5 py-0.5 text-[11px] font-medium rounded border border-sky-500/40 bg-sky-600/20 hover:bg-sky-600/40 text-sky-200 transition-colors cursor-pointer"
+        >
+          Dock Back to Main
+        </button>
+      )}
       <WorkspaceHistoryProvider adapter={history.adapter}>
         <WorkspaceLayout
         zoningMode="eazy"

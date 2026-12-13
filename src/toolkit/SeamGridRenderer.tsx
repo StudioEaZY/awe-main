@@ -259,7 +259,14 @@ export const SeamGridRenderer: React.FC<SeamGridRendererProps> = ({
       if (totalAxisPx <= 0) return;
 
       let prevCoord = handle.trackType === 'col' ? e.clientX : e.clientY;
+      let discreteAccum = 0;
       const isCol = handle.trackType === 'col';
+      const initTracks = isCol ? latestGridRef.current.colTracks : latestGridRef.current.rowTracks;
+      const prevInitTrack = initTracks[handle.seamIdx - 1];
+      const nextInitTrack = initTracks[handle.seamIdx];
+      const isDiscreteSnapSeam =
+        Boolean(prevInitTrack?.lockedIntrinsic && prevInitTrack.discreteSizes && prevInitTrack.discreteSizes.length > 1) ||
+        Boolean(nextInitTrack?.lockedIntrinsic && nextInitTrack.discreteSizes && nextInitTrack.discreteSizes.length > 1);
       const anchorLowIds = latestGridRef.current.cells
         .filter((cell) => (isCol ? cell.c1 === handle.seamIdx : cell.r1 === handle.seamIdx))
         .map((cell) => cell.id);
@@ -284,6 +291,15 @@ export const SeamGridRenderer: React.FC<SeamGridRendererProps> = ({
         const deltaPx = handle.trackType === 'col' ? local.dx : local.dy;
         if (Math.abs(deltaPx) < 0.5) return;
         prevCoord = currentCoord;
+
+        if (isDiscreteSnapSeam) {
+          discreteAccum += deltaPx;
+          if (Math.abs(discreteAccum) < 18) return;
+          actions.onResizeSeamTrack?.(containerId, handle.trackType, liveSeamIdx, discreteAccum, totalAxisPx);
+          discreteAccum = 0;
+          viewLifetimeManager?.syncAllRects();
+          return;
+        }
 
         // Re-resolve seam index from anchor cells so Disjoint Seam Crossing mid-drag tracks the exact same divider
         const curGrid = latestGridRef.current;

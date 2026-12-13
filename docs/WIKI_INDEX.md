@@ -3,6 +3,8 @@
 Welcome to the Adaptive Workspace Engine developer documentation. Here you are provided with architectural guides and reference specifications meant for advanced layout orchestration and simulation.
 
 ## Core Architectures
+- [**Lean Core Architecture (`@awe/core`, `@awe/dom`, `@awe/react`, `@awe/svelte`)**](./LEAN_ENGINE_ARCHITECTURE.md) — Pure TS core, Light-DOM container engine, `--awe-*` CSS tokens, `createTauriHostBridge`, `PopoutHost`, opt-out interleaved history, and headless circular shapes.
+- [**Demo 3 Modernization Roadmap**](./DEMO3_MODERNIZATION_ROADMAP.md) — Incremental 4-phase checklist to migrate `Demo3App.tsx` off legacy `<WorkspaceLayout>` and `shared-kit` Tailwind wrappers onto `<AweWorkspace>`.
 - [**AWE v2 Architecture, Sizing Laws & Customization**](./V2_ARCHITECTURE_AND_CUSTOMIZATION.md) — 3-layer zero-cost opt-out model, `definePanel()`, role-accurate docked sizing, DPI scaling, tiered icons, `awe-modules/`, arbitrary splines, deep collapse, and Extended undo/redo.
 - [**Overreach & Scope Tracker**](./OVERREACH_TRACKER.md) — Logged temporary overreach items and graduation gates keeping Baremetal Core clean.
 - [**Panel Anatomy, Primitives & Tab Strip**](./PANEL_ANATOMY_AND_TABS.md) — 5 decoupled building blocks, Header/Tab reservation, PanelTabStrip, and GripRegistry.

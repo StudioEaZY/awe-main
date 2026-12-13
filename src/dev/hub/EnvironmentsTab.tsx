@@ -6,12 +6,12 @@ import {
   Check,
   Sparkles
 } from 'lucide-react';
-import { globalSystemRegistry, PanelSystemMode, SYSTEM_DEFINITIONS } from '../../toolkit-extended/labs/system-switcher';
-import { useAweAnimations, AnimationSpeed, AnimationEasing } from '../../toolkit-extended/animations';
+import { globalSystemRegistry, PanelSystemMode, SYSTEM_DEFINITIONS } from '../../demos/shared-kit/labs/system-switcher';
+import { useAweAnimations, AnimationSpeed, AnimationEasing } from '../../demos/shared-kit/animations';
 import {
   DEFAULT_VISUALIZER_IDS,
   registerDefaultVisualizers,
-} from '../../toolkit-extended/visualizers';
+} from '../../demos/shared-kit/visualizers';
 import { SEAM_EDGE_LINE_VISUALIZER_ID } from '../../toolkit/visualizers/SeamEdgeLineVisualizer';
 import { globalVisualizerRegistry } from '../../toolkit/engine/visualizerRegistry';
 import { DEFAULT_SEAM_DROP_POLICY, SeamDropPolicy } from '../../toolkit/engine/types';

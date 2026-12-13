@@ -8,11 +8,11 @@ import {
   SEPARATOR_COMMANDS,
   HistoryAdapter,
   ClipboardAdapter,
-} from '../../src/toolkit-extended';
+} from '../../src/demos/shared-kit';
 import {
   registerLabLearnCommands,
   DEFAULT_LAB_COMMANDS,
-} from '../../src/toolkit-extended/labs';
+} from '../../src/demos/shared-kit/labs';
 import {
   DEMO_COMMANDS,
   DEMO_EDIT_COMMANDS,
@@ -20,10 +20,10 @@ import {
   DEMO_VECTOR_TOOLS,
   registerDemoCommands,
 } from '../../src/demos/commands';
-import { ActiveContextStore } from '../../src/toolkit-extended/context/ActiveContextStore';
-import { ActionTargetRegistry } from '../../src/toolkit-extended/actions/ActionTargetRegistry';
-import { formatShortcutFromEvent } from '../../src/toolkit-extended/useCommandDispatcher';
-import { TransactionHistoryStore } from '../../src/toolkit-extended/history/TransactionHistoryStore';
+import { ActiveContextStore } from '../../src/demos/shared-kit/context/ActiveContextStore';
+import { ActionTargetRegistry } from '../../src/demos/shared-kit/actions/ActionTargetRegistry';
+import { formatShortcutFromEvent } from '../../src/demos/shared-kit/useCommandDispatcher';
+import { TransactionHistoryStore } from '../../src/demos/shared-kit/history/TransactionHistoryStore';
 
 export function runCommandRegistrySuite() {
   suiteHeader(4, 'Command Registry 2.0 Invariants');

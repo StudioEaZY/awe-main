@@ -2,6 +2,46 @@ import { DocPage } from '../types';
 
 export const CORE_ARCHITECTURE_PAGES: DocPage[] = [
   {
+    id: 'lean-engine-architecture',
+    slug: 'lean-engine-architecture',
+    title: 'Lean Core Architecture (@awe/core, @awe/dom, @awe/react, @awe/svelte)',
+    category: 'Core Architecture',
+    description: 'Framework-agnostic Light-DOM container engine, pure CSS --awe-* tokens, Tauri v2 bridge, and thin React/Svelte adapters.',
+    content: `
+# Lean Core Architecture
+
+AWE separates **spatial containers and layout physics** from **application UI controls**:
+
+- **\`@awe/core\`**: 100% pure TypeScript engine (\`SeamGrid\`, \`WorkspaceController\`, \`ShapeRegistry\` + \`CIRCLE_SHAPE_ADAPTER\` + \`circleMath\`, \`InterleavedHistoryCoordinator\`, \`createTauriHostBridge\`, \`PopoutChannel\`). Zero React, DOM, Tailwind, or Lucide imports.
+- **\`@awe/dom\`**: Imperative Light-DOM container engine (\`mountAweWorkspace\`, \`AppFrameView\`, \`SeamGridView\`, \`PanelContainerView\`, \`PanelBodyPool\`, \`FloatingWindowView\`, \`PopoutHostController\`, \`KeyboardDispatcher\`) and flat \`@layer awe\` CSS (\`awe.css\`) themed via \`--awe-*\` CSS custom properties.
+- **\`@awe/react\` & \`@awe/svelte\`**: Thin portal/mount bridges mounting React or Svelte components into persistent \`bodyEl\` containers with zero remounts across dock, tab, and float transitions.
+
+## Starter Chrome vs. Full Slot Customization
+
+\`@awe/dom\`'s default panel titlebar (\`PanelContainerView\`) is a zero-config starter fallback, not a fixed skin:
+
+- Replace any primitive via \`appFrameSlots\` / \`panelSlots\` (\`mountAweWorkspace\` & \`AweWorkspace.svelte\`) or \`slots\` (\`@awe/react\` \`<AweWorkspace>\`).
+- Filter or remove default buttons via \`panel.state.controlFilter\` (\`string[] | null\`).
+- Hide the default role pill with \`.awe-panel-role-tag { display: none; }\` or a custom \`panelTitlebar\` slot.
+- Mark custom drag/dock handles with \`data-awe-move-handle="true"\` and \`data-awe-dock-handle="true"\`.
+    `
+  },
+  {
+    id: 'demo3-modernization-roadmap',
+    slug: 'demo3-modernization-roadmap',
+    title: 'Demo 3 Modernization Roadmap',
+    category: 'Core Architecture',
+    description: '4-phase checklist to migrate Demo3App.tsx from legacy WorkspaceLayout and shared-kit Tailwind wrappers onto @awe/react.',
+    content: `
+# Demo 3 (\`Demo3App.tsx\`) Modernization Roadmap
+
+1. **Phase 1 — Replace Legacy \`<WorkspaceLayout>\` + \`useWorkspaceState\`**: Switch to \`<AweWorkspace history={{ documentAdapter }} renderBoundaryPrompt={...} />\` backed by \`WorkspaceController\`.
+2. **Phase 2 — Replace \`window\` CustomEvent Bus**: Move \`awe:open-plugin-manager\`, \`awe:layout-engine-switch\`, and \`awe:layout-engine-query\` to \`CommandRegistry\` / \`controller.eventBus\`.
+3. **Phase 3 — Remove Manual Popout URL Branching**: Drop manual \`urlParams.get('popout')\` handling in favor of \`<AweWorkspace autoHandlePopout />\` (\`PopoutHostController\`).
+4. **Phase 4 — Retire \`src/demos/shared-kit/\` Tailwind Chrome**: Style containers via \`@awe/dom/styles.css\` + \`--awe-*\` tokens and port Demo 3 modals/context menus to a standalone UI kit or Praxis.
+    `
+  },
+  {
     id: 'wiki-index',
     slug: 'index',
     title: 'Adaptive Workspace Engine: Developer Index',
