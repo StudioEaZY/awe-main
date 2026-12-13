@@ -5,30 +5,37 @@ import { SeamZone, WorkspaceControllerState } from '@awe/core';
  */
 export class DropZoneOverlayView {
   public readonly el: HTMLElement;
+  private readonly doc: Document;
 
-  constructor() {
-    this.el = document.createElement('div');
+  constructor(options?: { readonly doc?: Document }) {
+    this.doc = options?.doc ?? document;
+    this.el = this.doc.createElement('div');
     this.el.className = 'awe-drop-overlay';
     this.el.style.display = 'none';
   }
 
-  public render(state: WorkspaceControllerState): void {
+  public render(state: WorkspaceControllerState, expectedRootId?: string | null): void {
     this.el.replaceChildren();
-    if (!state.draggedPanel) {
+    if (
+      !state.draggedPanel ||
+      (expectedRootId !== undefined &&
+        state.activeDragRootId !== null &&
+        state.activeDragRootId !== expectedRootId)
+    ) {
       this.el.style.display = 'none';
       return;
     }
 
     this.el.style.display = 'block';
 
-    // Tab stack highlight over hovered panel header
+    // Tab stack highlight over hovered panel header (scoped to this window's document)
     if (state.hoveredTabTargetPanelId) {
-      const targetEl = document.querySelector<HTMLElement>(
+      const targetEl = this.doc.querySelector<HTMLElement>(
         `[data-panel-id="${CSS.escape(state.hoveredTabTargetPanelId)}"]`
       );
       if (targetEl) {
         const r = targetEl.getBoundingClientRect();
-        const ring = document.createElement('div');
+        const ring = this.doc.createElement('div');
         ring.className = 'awe-tab-drop-ring';
         ring.style.left = `${r.left + 4}px`;
         ring.style.top = `${r.top + 4}px`;
@@ -57,7 +64,7 @@ export class DropZoneOverlayView {
   }
 
   private createRectEl(className: string, rect: SeamZone['rect']): HTMLElement {
-    const el = document.createElement('div');
+    const el = this.doc.createElement('div');
     el.className = className;
     el.style.left = `${rect.x}px`;
     el.style.top = `${rect.y}px`;

@@ -22,5 +22,6 @@ export const DEMO_PAYLOAD_OPTIONS: PayloadOption[] = [
   { id: 'engine-status', title: 'Engine Status', description: 'System status bar', icon: <Terminal size={16} />, registryType: 'engine-status' },
   { id: 'toolbar', title: 'Graphic Tools', description: 'Floating toolbar', icon: <PenTool size={16} />, registryType: 'toolbar' },
   { id: 'quick-actions', title: 'Quick Actions', description: 'Common actions', icon: <PenTool size={16} />, registryType: 'quick-actions' },
+  { id: 'dynamic-companion', title: 'Dynamic Companion', description: 'Signal-driven standard companion panel', icon: <PenTool size={16} />, registryType: 'dynamic-companion' },
   { id: 'radial-palette', title: 'Radial Action Dial', description: 'Touch circular radial dial', icon: <PenTool size={16} />, registryType: 'radial-palette' },
 ];

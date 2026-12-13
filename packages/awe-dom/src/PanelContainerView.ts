@@ -317,7 +317,13 @@ export class PanelContainerView {
       );
     }
 
-    if (allow('popout') && !isProtectedAppFramePanel(panel)) {
+    const popoutSiblingCount = panel.state?.popoutWindowId
+      ? this.controller
+          .getState()
+          .panels.filter((p) => p.parentId === panel.parentId && !isProtectedAppFramePanel(p)).length
+      : 2;
+
+    if (allow('popout') && !isProtectedAppFramePanel(panel) && (!panel.state?.popoutWindowId || popoutSiblingCount > 1)) {
       wrap.appendChild(
         this.makeControlBtn(AWE_DOM_ICONS.popout, 'Pop Out Window', false, () => {
           void this.controller.popoutPanel(panel.id);
@@ -327,9 +333,14 @@ export class PanelContainerView {
 
     if (allow('maximize') && !isProtectedAppFramePanel(panel)) {
       wrap.appendChild(
-        this.makeControlBtn(AWE_DOM_ICONS.maximize, 'Toggle Fullscreen', false, () => {
-          this.controller.toggleFullScreen(panel.id);
-        })
+        this.makeControlBtn(
+          panel.isFullScreen ? AWE_DOM_ICONS.unmaximize : AWE_DOM_ICONS.maximize,
+          panel.isFullScreen ? 'Restore Size' : 'Full-Screen',
+          false,
+          () => {
+            this.controller.toggleFullScreen(panel.id);
+          }
+        )
       );
     }
 

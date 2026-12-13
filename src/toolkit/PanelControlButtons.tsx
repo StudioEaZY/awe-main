@@ -92,7 +92,7 @@ export const PanelControlButtons: React.FC<PanelControlButtonsProps> = ({
           className="p-1 rounded hover:bg-neutral-300 dark:hover:bg-neutral-700 text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200 transition-colors"
           title={panel.isFullScreen ? 'Restore Window' : 'Toggle Fullscreen'}
         >
-          <CoreIcon tier="controls" name="fullscreen" size={11} />
+          <CoreIcon tier="controls" name={panel.isFullScreen ? 'unfullscreen' : 'fullscreen'} size={11} />
         </button>
       )}
 

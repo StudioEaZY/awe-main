@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { usePanelContext } from '../toolkit/WorkspaceContext';
 import { StandardPanelShell } from '../demos/shared-kit';
+import { globalDynamicSignals } from '../../packages/awe-core/src/registries/DynamicContentEngine';
 
 interface ToolItem {
   id: string;
@@ -137,6 +138,22 @@ export default function GraphicToolsPanel() {
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
+
+  // Sync active tool signal so DynamicCompanionPanel & contextual Show Help know current tool
+  useEffect(() => {
+    const activeGroup = TOOLS.find(
+      (t) => t.id === activeTool || t.subTools?.some((st) => st.id === activeTool)
+    );
+    const activeName =
+      activeGroup?.subTools?.find((st) => st.id === activeTool)?.name ??
+      activeGroup?.name ??
+      activeTool;
+    globalDynamicSignals.setSignals({
+      activeTool: activeGroup?.id ?? activeTool,
+      activeSubTool: activeTool,
+      activeToolName: activeName,
+    });
+  }, [activeTool]);
 
   const handleToolClick = (tool: ToolItem) => {
     if (tool.subTools && tool.subTools.length > 0) {

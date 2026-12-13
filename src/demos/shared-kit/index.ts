@@ -14,6 +14,7 @@ export * from './SubmenuPaletteBody';
 export * from './ContextMenuRegistry';
 export * from './touch-mode';
 export * from './persistence/LocalStoragePersistenceAdapter';
+export * from './persistence/PanelPresetStore';
 export * from './popout/PopoutPanelContainer';
 export * from './platform';
 export * from './circle-panel';

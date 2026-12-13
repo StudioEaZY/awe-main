@@ -80,13 +80,30 @@ Set `"decorations": false` on your main window in `tauri.conf.json` when using `
 
 ---
 
-## Cross-Runtime Popout & Safe Rollback
+## Chromeless Independent Windows, Cross-Window Docking & Floating Policy
 
-`WorkspaceController.popoutPanel(id)` delegates to `HostWindowBridge.openPopoutWindow(spec)` when defined (e.g. Tauri `WebviewWindow`) and falls back to `window.open(...)` in browsers.
+`WorkspaceController.popoutPanel(id)` uses a hybrid routing strategy so browser and native desktop runtimes get optimal behavior without duplicate chrome:
 
-- **Full-Workspace Popouts**: Popout windows boot a complete `mountAweWorkspace` instance via `PopoutHostController` (preserving docked descendants, SeamGrid splitting, tab stacking/peeling, floating windows, inward docking, and undo/redo). Clicking **Dock Back** (or pressing `Ctrl+Shift+R`) returns the live panel subtree back to the main window via `RETURN_PANEL`.
-- **Rollback Guarantee**: If window creation fails, rejects, or is blocked (`false` / `null`), AWE cleans up the transient snapshot and keeps the panel (and its descendants) mounted in the workspace.
-- **Zero-Boilerplate Routing**: `mountAweWorkspace` (and `<AweWorkspace>`) inspects `isPopoutWindow()` automatically (`autoHandlePopout: true` by default) and mounts `PopoutHostController` inside your active framework context instead of booting a duplicate main workspace.
+- **Chromeless Live Same-Origin Popouts (Browser / `@awe/dom`)**: `mountAweWorkspace` registers `SameOriginPopoutManager` via `controller.setInMemoryPopoutHandler(...)`. Popping out a panel promotes a chromeless `isPopoutRoot` `SeamGrid` root (`hasSubheaderRow: false`, zero duplicate `AppFrame`, zero menu bar, and zero `"Dock Back"` buttons) and moves the live `PanelContainerView` + `SeamGridView` into the child window without remounts or serialization. Solo popped panels stretch edge-to-edge until split by another docked panel.
+- **Native Multi-Webview Popouts (Tauri)**: When `createTauriHostBridge(...)` is registered on `globalPlatformRegistry`, `popoutPanel(id)` delegates to `HostWindowBridge.openPopoutWindow(spec)` and boots `PopoutHostController` with `windowChrome: 'none'` and `appFrameHasSubheader: false`. AWE logs clear development warnings if Tauri runs without `createTauriHostBridge` or if `closePopoutWindow` is omitted.
+- **Bidirectional Cross-Window Drag & Dock**: Dragging a panel grip across windows (`Main <-> Popout <-> Popout`) evaluates live `SeamGrid` drop targets and header tab-stack hotspots in whichever window the cursor hovers, docking or stacking across window boundaries with zero state loss and automatically closing empty popout windows.
+- **Configurable Close & Floating Policies**:
+  - `popoutCloseBehavior`: `'return'` (default — closing an independent window returns its panels to Main) or `'close'` (removes all panels in that window cleanly, undoable via `Ctrl+Z`).
+  - `floatingMode`: `'auto'` (resolves to `'native-window'` on Tauri with `HostWindowBridge.openPopoutWindow` so undocking spawns real OS windows instead of clipped CSS floats, and `'in-window'` in browsers), `'in-window'`, or `'native-window'`. Panels can opt into in-window overlay floats via `state.allowInWindowFloat: true`.
+  - `popoutFloatingBehavior`: `'route-to-main'` (default — undocking inside a popout returns to Main instead of clipping a floating box inside a small popout), `'popout-new-window'`, or `'local'`.
+
+---
+
+## Non-Destructive Fullscreen & Fixed Axis Locks
+
+- **In-AppFrame Fullscreen (`projectFullscreenSeamGrid`)**: Fullscreen suppresses non-target docked panels non-destructively via a pure projection of the root `SeamGrid` inside `AppFrame`, keeping the outer window shell/titlebar/subheader intact. Docked panels marked `visibleInFocusMode: true` remain anchored in their docked tracks, Group `window` panels expand with their nested child layouts preserved, and floating panels stay visible by default unless `visibleInFocusMode === false`. Restore returns every hidden docked panel and weight untouched.
+- **Real `fixedWidth` / `fixedHeight` Locking**: Toggling `panel.state.fixedWidth` or `fixedHeight` captures the rendered pixel size when needed, converts matching `SeamGrid` tracks to fixed intrinsic tracks via `resolvePanelTrackSpec` and `syncSharedIntrinsicTracks`, and hides blocked resize handles in both `FloatingWindowView` and `FloatingWindow`.
+
+---
+
+## Zero-Baggage Dynamic Reactive Standard Panels
+
+`@awe/core` exposes `DynamicSignalStore`, `DynamicProfileRegistry`, and `evaluateDynamicProfile` to drive conditional `standard` panel contents from unlimited ordered `if / else if` signal rules (`activeTool`, keyboard modifiers via `DynamicSignalStore.setModifier`, `selectionType`, or custom keys) with `fallback: null` when unmatched. Three tree-shakeable factory helpers (`createToolCompanionProfile`, `createModifierBarProfile`, `createSelectionContextProfile`) are opt-in and ship zero bundled domain rules in `@awe/core` or `@awe/dom`.
 
 ---
 

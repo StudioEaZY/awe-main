@@ -244,7 +244,10 @@ export default function FloatingWindow({
         const minW = panel.state?.minWidth ?? activeShape.minSize?.width ?? (panel.variant === 'core' ? 240 : 46);
         const minH = panel.state?.minHeight ?? activeShape.minSize?.height ?? (panel.variant === 'core' ? 120 : 46);
 
-        if (typeof lockRatio === 'number' && lockRatio > 0) {
+        const fixedW = Boolean(panel.state?.fixedWidth);
+        const fixedH = Boolean(panel.state?.fixedHeight);
+
+        if (typeof lockRatio === 'number' && lockRatio > 0 && !fixedW && !fixedH) {
           if (s.isResizing.includes("right") || s.isResizing.includes("bottom")) {
             const delta = Math.max(s.isResizing.includes("right") ? dx : 0, s.isResizing.includes("bottom") ? dy : 0);
             newW = Math.max(minW, Math.min(900, s.initialW + delta));
@@ -257,17 +260,21 @@ export default function FloatingWindow({
             newY = s.initialWinY + (s.initialH - newH);
           }
         } else {
-          if (s.isResizing.includes("right"))
-            newW = Math.max(minW, Math.min(1600, s.initialW + dx));
-          if (s.isResizing.includes("bottom"))
-            newH = Math.max(minH, Math.min(1200, s.initialH + dy));
-          if (s.isResizing.includes("left")) {
-            newW = Math.max(minW, Math.min(1600, s.initialW - dx));
-            newX = s.initialWinX + (s.initialW - newW);
+          if (!fixedW) {
+            if (s.isResizing.includes("right"))
+              newW = Math.max(minW, Math.min(1600, s.initialW + dx));
+            if (s.isResizing.includes("left")) {
+              newW = Math.max(minW, Math.min(1600, s.initialW - dx));
+              newX = s.initialWinX + (s.initialW - newW);
+            }
           }
-          if (s.isResizing.includes("top")) {
-            newH = Math.max(minH, Math.min(1200, s.initialH - dy));
-            newY = s.initialWinY + (s.initialH - newH);
+          if (!fixedH) {
+            if (s.isResizing.includes("bottom"))
+              newH = Math.max(minH, Math.min(1200, s.initialH + dy));
+            if (s.isResizing.includes("top")) {
+              newH = Math.max(minH, Math.min(1200, s.initialH - dy));
+              newY = s.initialWinY + (s.initialH - newH);
+            }
           }
         }
 
@@ -785,6 +792,12 @@ export default function FloatingWindow({
     (isSide || (panel.state?.orientation !== 'row' && collapseAxis === 'vertical' && (tabPosition === 'left' || tabPosition === 'right')))
   );
 
+  const isFixedW = Boolean(panel.state?.fixedWidth);
+  const isFixedH = Boolean(panel.state?.fixedHeight);
+  const isFloatingFullScreen = Boolean(panel.isFullScreen);
+  const hasAppShell = panels.some((p) => p.variant === 'app-frame' || p.type === 'app-frame');
+  const appShellOffsetPx = hasAppShell ? 34 : 0;
+
   return (
     <PanelContext.Provider value={panelContextValue}>
       <div
@@ -797,14 +810,19 @@ export default function FloatingWindow({
           // Gesture Safety by Construction: During an active drag or resize,
           // read coordinates from the live DOM element to prevent async state
           // mutations (websocket, timer, etc.) from overwriting mid-gesture.
-          left: (gestureActiveRef.current || (isArmed && windowRef.current?.dataset.ghostMoving === "1")) && windowRef.current
-            ? windowRef.current.style.left
-            : `${pos.x}px`,
-          top: (gestureActiveRef.current || (isArmed && windowRef.current?.dataset.ghostMoving === "1")) && windowRef.current
-            ? windowRef.current.style.top
-            : `${pos.y}px`,
-          width:
-            gestureActiveRef.current && windowRef.current
+          left: isFloatingFullScreen
+            ? "0px"
+            : (gestureActiveRef.current || (isArmed && windowRef.current?.dataset.ghostMoving === "1")) && windowRef.current
+              ? windowRef.current.style.left
+              : `${pos.x}px`,
+          top: isFloatingFullScreen
+            ? `${appShellOffsetPx}px`
+            : (gestureActiveRef.current || (isArmed && windowRef.current?.dataset.ghostMoving === "1")) && windowRef.current
+              ? windowRef.current.style.top
+              : `${pos.y}px`,
+          width: isFloatingFullScreen
+            ? "100%"
+            : gestureActiveRef.current && windowRef.current
               ? windowRef.current.style.width
               : isDeepCollapsed && collapseDims
                 ? typeof collapseDims.width === "number" ? `${collapseDims.width}px` : collapseDims.width
@@ -813,8 +831,9 @@ export default function FloatingWindow({
                   : aspectLockedSpan !== undefined
                     ? `${effectiveW}px`
                     : `${pos.width}px`,
-          height:
-            gestureActiveRef.current && windowRef.current
+          height: isFloatingFullScreen
+            ? (hasAppShell ? `calc(100% - ${appShellOffsetPx}px)` : "100%")
+            : gestureActiveRef.current && windowRef.current
               ? windowRef.current.style.height
               : isDeepCollapsed && collapseDims
                 ? typeof collapseDims.height === "number" ? `${collapseDims.height}px` : collapseDims.height
@@ -825,7 +844,7 @@ export default function FloatingWindow({
                     : aspectLockedSpan !== undefined
                       ? `${effectiveH}px`
                       : `${pos.height}px`,
-          zIndex: isArmed ? 820 : pos.zIndex,
+          zIndex: isArmed ? 820 : isFloatingFullScreen ? 550 : pos.zIndex,
           display:
             isCollapsed && panel.collapseMode === "hidden" ? "none" : "flex",
           flexDirection: "column",
@@ -966,31 +985,31 @@ export default function FloatingWindow({
           </React.Fragment>
         )}
 
-        {/* Custom Edge Hitboxes overlay the entire application container (hidden when collapsed so thin rails remain clickable) */}
-        {!isCollapsed && !isDeepCollapsed && (
+        {/* Custom Edge Hitboxes overlay the entire application container (hidden when collapsed or fullscreen) */}
+        {!isCollapsed && !isDeepCollapsed && !isFloatingFullScreen && (
           <div className={`resize-hitboxes pointer-events-none absolute z-[200] transition-all touch-none ${isFocused ? '-top-1.5 -bottom-1.5 -left-1.5 -right-1.5' : 'inset-0'}`}>
-          {!disableShapeResizeEdges && resizeEdges.includes("top") && (
+          {!disableShapeResizeEdges && !isFixedH && resizeEdges.includes("top") && (
             <div
               onPointerDown={(e) => handleResizeStart(e, "top")}
               onMouseDown={(e) => handleResizeStart(e, "top")}
               className={`absolute top-0 left-2 right-2 cursor-n-resize hover:bg-sky-500/30 pointer-events-auto touch-none ${isFocused ? 'h-3' : 'h-1.5'}`}
             />
           )}
-          {!disableShapeResizeEdges && resizeEdges.includes("bottom") && (
+          {!disableShapeResizeEdges && !isFixedH && resizeEdges.includes("bottom") && (
             <div
               onPointerDown={(e) => handleResizeStart(e, "bottom")}
               onMouseDown={(e) => handleResizeStart(e, "bottom")}
               className={`absolute bottom-0 left-2 right-2 cursor-s-resize hover:bg-sky-500/30 pointer-events-auto touch-none ${isFocused ? 'h-3' : 'h-1.5'}`}
             />
           )}
-          {!disableShapeResizeEdges && resizeEdges.includes("left") && (
+          {!disableShapeResizeEdges && !isFixedW && resizeEdges.includes("left") && (
             <div
               onPointerDown={(e) => handleResizeStart(e, "left")}
               onMouseDown={(e) => handleResizeStart(e, "left")}
               className={`absolute top-2 bottom-2 left-0 cursor-w-resize hover:bg-sky-500/30 pointer-events-auto touch-none ${isFocused ? 'w-3' : 'w-1.5'}`}
             />
           )}
-          {!disableShapeResizeEdges && resizeEdges.includes("right") && (
+          {!disableShapeResizeEdges && !isFixedW && resizeEdges.includes("right") && (
             <div
               onPointerDown={(e) => handleResizeStart(e, "right")}
               onMouseDown={(e) => handleResizeStart(e, "right")}
@@ -999,28 +1018,28 @@ export default function FloatingWindow({
           )}
 
           {/* Corners */}
-          {!disableShapeResizeEdges && resizeEdges.includes("top-left") && (
+          {!disableShapeResizeEdges && !isFixedW && !isFixedH && resizeEdges.includes("top-left") && (
             <div
               onPointerDown={(e) => handleResizeStart(e, "top-left")}
               onMouseDown={(e) => handleResizeStart(e, "top-left")}
               className={`absolute top-0 left-0 cursor-nw-resize hover:bg-sky-500/30 pointer-events-auto touch-none ${isFocused ? 'w-3 h-3' : 'w-2 h-2'}`}
             />
           )}
-          {!disableShapeResizeEdges && resizeEdges.includes("top-right") && (
+          {!disableShapeResizeEdges && !isFixedW && !isFixedH && resizeEdges.includes("top-right") && (
             <div
               onPointerDown={(e) => handleResizeStart(e, "top-right")}
               onMouseDown={(e) => handleResizeStart(e, "top-right")}
               className={`absolute top-0 right-0 cursor-ne-resize hover:bg-sky-500/30 pointer-events-auto touch-none ${isFocused ? 'w-3 h-3' : 'w-2 h-2'}`}
             />
           )}
-          {!disableShapeResizeEdges && resizeEdges.includes("bottom-left") && (
+          {!disableShapeResizeEdges && !isFixedW && !isFixedH && resizeEdges.includes("bottom-left") && (
             <div
               onPointerDown={(e) => handleResizeStart(e, "bottom-left")}
               onMouseDown={(e) => handleResizeStart(e, "bottom-left")}
               className={`absolute bottom-0 left-0 cursor-sw-resize hover:bg-sky-500/30 pointer-events-auto touch-none ${isFocused ? 'w-3 h-3' : 'w-2 h-2'}`}
             />
           )}
-          {!disableShapeResizeEdges && resizeEdges.includes("bottom-right") && (
+          {!disableShapeResizeEdges && !isFixedW && !isFixedH && resizeEdges.includes("bottom-right") && (
             <div
               onPointerDown={(e) => handleResizeStart(e, "bottom-right")}
               onMouseDown={(e) => handleResizeStart(e, "bottom-right")}

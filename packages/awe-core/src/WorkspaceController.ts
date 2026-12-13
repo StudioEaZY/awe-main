@@ -12,7 +12,13 @@ import { WorkspaceEngine } from './engine/workspaceEngine';
 import { computeSeamTrackCoords, deepCloneSeamGrids } from './engine/seamGrid';
 import { resolveFloatingSizeForUndock } from './spatial/orientationHandshake';
 import { SeamTrackCoords, computeSeamZonesForRoot, hitTestSeamZones } from './engine/seamZoneEngine';
-import type { Panel, Layout } from './types';
+import type {
+  Panel,
+  Layout,
+  PopoutCloseBehavior,
+  FloatingMode,
+  PopoutFloatingBehavior,
+} from './types';
 import { globalEventBus, EventBus } from './registries/EventBus';
 import { globalCommandRegistry, isProtectedAppFramePanel } from './registries/CommandRegistry';
 import { globalPanelRegistry } from './registries/PanelRegistry';
@@ -21,6 +27,7 @@ import { CollapseManager } from './spatial/CollapseManager';
 import { SpatialTracker } from './spatial/SpatialTracker';
 import {
   globalPlatformRegistry,
+  isTauriRuntime,
   PopoutWindowSpec,
   sanitizeWindowLabel,
 } from './platform';
@@ -55,12 +62,32 @@ export interface WorkspaceControllerOptions {
   readonly persistence?: WorkspacePersistenceAdapter | null;
   readonly systemLayouts?: Layout[];
   readonly appFrameHasSubheader?: boolean;
+  /** How closing an independent popout window behaves: return panels to Main (default) or truly close them. */
+  readonly popoutCloseBehavior?: PopoutCloseBehavior;
+  /** Floating behavior: 'auto' (native OS window on Tauri, in-window in browsers), 'in-window', or 'native-window'. */
+  readonly floatingMode?: FloatingMode;
+  /** What floating a panel inside an independent popout window does (default: 'route-to-main'). */
+  readonly popoutFloatingBehavior?: PopoutFloatingBehavior;
   /**
    * Interleaved Document + Layout Undo/Redo configuration.
    * Opt-out: enabled by default (`true`). Pass `false` for zero-cost opt-out.
    */
   readonly history?: boolean | WorkspaceHistoryConfig;
   readonly eventBus?: EventBus;
+}
+
+export interface InMemoryPopoutHandler {
+  readonly openPopout: (
+    panel: Panel,
+    options?: {
+      readonly width?: number;
+      readonly height?: number;
+      readonly x?: number;
+      readonly y?: number;
+      readonly popoutRootId?: string;
+    }
+  ) => Promise<boolean> | boolean;
+  readonly closePopout?: (popoutRootId: string) => void;
 }
 
 export interface WorkspaceControllerState {
@@ -71,6 +98,10 @@ export interface WorkspaceControllerState {
   readonly activeSeamZone: SeamZone | null;
   readonly computedSeamZones: readonly SeamZone[];
   readonly hoveredTabTargetPanelId: string | null;
+  readonly activeDragRootId: string | null;
+  readonly popoutCloseBehavior: PopoutCloseBehavior;
+  readonly floatingMode: FloatingMode;
+  readonly popoutFloatingBehavior: PopoutFloatingBehavior;
   readonly theme: 'light' | 'dark';
   readonly touchMode: boolean;
   readonly canUndo: boolean;
@@ -100,6 +131,7 @@ export class WorkspaceController {
   private readonly listeners = new Set<WorkspaceControllerListener>();
   private readonly poppedPanelsMap = new Map<string, Panel>();
   private readonly poppedChildrenMap = new Map<string, Panel[]>();
+  private inMemoryPopoutHandler: InMemoryPopoutHandler | null = null;
 
   private panels: Panel[];
   private seamGrids: Record<string, SeamGrid>;
@@ -108,6 +140,10 @@ export class WorkspaceController {
   private activeSeamZone: SeamZone | null = null;
   private computedSeamZones: SeamZone[] = [];
   private hoveredTabTargetPanelId: string | null = null;
+  private activeDragRootId: string | null = null;
+  private popoutCloseBehavior: PopoutCloseBehavior;
+  private floatingMode: FloatingMode;
+  private popoutFloatingBehavior: PopoutFloatingBehavior;
   private theme: 'light' | 'dark';
   private touchMode: boolean;
   private isDestroyed = false;
@@ -133,6 +169,9 @@ export class WorkspaceController {
     }));
     this.theme = options.theme ?? 'dark';
     this.touchMode = Boolean(options.touchMode);
+    this.popoutCloseBehavior = options.popoutCloseBehavior ?? 'return';
+    this.floatingMode = options.floatingMode ?? 'auto';
+    this.popoutFloatingBehavior = options.popoutFloatingBehavior ?? 'route-to-main';
 
     let seedPanels = this.initialPanels;
     if (this.persistence && options.systemLayouts) {
@@ -370,6 +409,10 @@ export class WorkspaceController {
       activeSeamZone: this.activeSeamZone,
       computedSeamZones: this.computedSeamZones,
       hoveredTabTargetPanelId: this.hoveredTabTargetPanelId,
+      activeDragRootId: this.activeDragRootId,
+      popoutCloseBehavior: this.popoutCloseBehavior,
+      floatingMode: this.floatingMode,
+      popoutFloatingBehavior: this.popoutFloatingBehavior,
       theme: this.theme,
       touchMode: this.touchMode,
       canUndo: this.historyEnabled && this.historyCoordinator.canUndo(),
@@ -396,6 +439,32 @@ export class WorkspaceController {
     if (this.touchMode === touchMode) return;
     this.touchMode = touchMode;
     this.notify();
+  }
+
+  public setPopoutCloseBehavior(behavior: PopoutCloseBehavior): void {
+    if (this.popoutCloseBehavior === behavior) return;
+    this.popoutCloseBehavior = behavior;
+    this.notify();
+  }
+
+  public setFloatingMode(mode: FloatingMode): void {
+    if (this.floatingMode === mode) return;
+    this.floatingMode = mode;
+    this.notify();
+  }
+
+  public setPopoutFloatingBehavior(behavior: PopoutFloatingBehavior): void {
+    if (this.popoutFloatingBehavior === behavior) return;
+    this.popoutFloatingBehavior = behavior;
+    this.notify();
+  }
+
+  public resolveEffectiveFloatingMode(): 'in-window' | 'native-window' {
+    if (this.floatingMode === 'native-window') return 'native-window';
+    if (this.floatingMode === 'in-window') return 'in-window';
+    return isTauriRuntime() && Boolean(globalPlatformRegistry.getHostBridge().openPopoutWindow)
+      ? 'native-window'
+      : 'in-window';
   }
 
   public setDocumentHistoryAdapter(adapter: HistoryStreamAdapter | null): void {
@@ -472,15 +541,192 @@ export class WorkspaceController {
     const target = this.panels.find((p) => p.id === id);
     if (!target || isProtectedAppFramePanel(target)) return false;
 
+    const dropIds = new Set<string>([id, ...this.collectDescendants(id).map((d) => d.id)]);
     const extracted = this.engine.extractPanelAndResolve(id, this.panels, this.seamGrids);
-    const nextPanels = extracted.panels.filter((p) => p.id !== id && p.parentId !== id);
-    if (this.focusedPanelId === id) this.focusedPanelId = null;
+    const nextPanels = extracted.panels.filter((p) => !dropIds.has(p.id));
+    if (this.focusedPanelId && dropIds.has(this.focusedPanelId)) this.focusedPanelId = null;
     this.commitMutation(`Close Panel "${target.title}"`, nextPanels, extracted.seamGrids);
     return true;
   }
 
+  public setInMemoryPopoutHandler(handler: InMemoryPopoutHandler | null): void {
+    this.inMemoryPopoutHandler = handler;
+  }
+
+  private findAncestorPopoutRootId(
+    panelId: string,
+    panels: readonly Panel[] = this.panels
+  ): string | null {
+    const byId = new Map<string, Panel>();
+    for (const p of panels) byId.set(p.id, p);
+
+    let cur: Panel | undefined = byId.get(panelId);
+    let guard = 0;
+    while (cur && guard++ < 32) {
+      if (cur.state?.isPopoutRoot) return cur.id;
+      cur = cur.parentId ? byId.get(cur.parentId) : undefined;
+    }
+
+    const start = byId.get(panelId);
+    const marker = start?.state?.popoutWindowId;
+    if (typeof marker === 'string' && byId.get(marker)?.state?.isPopoutRoot) {
+      return marker;
+    }
+    return null;
+  }
+
+  private stripPopoutMarker(panel: Panel): Panel {
+    if (!panel.state?.popoutWindowId) return panel;
+    const { popoutWindowId: _ignored, ...rest } = panel.state;
+    return { ...panel, state: rest };
+  }
+
+  private syncSubtreePopoutOwnership(rootPanelId: string, panels: Panel[]): Panel[] {
+    const destRootId = this.findAncestorPopoutRootId(rootPanelId, panels);
+    const affectedIds = new Set<string>([rootPanelId]);
+    const queue: string[] = [rootPanelId];
+    while (queue.length > 0) {
+      const pid = queue.shift()!;
+      for (const p of panels) {
+        if (p.parentId === pid && !affectedIds.has(p.id)) {
+          affectedIds.add(p.id);
+          queue.push(p.id);
+        }
+      }
+    }
+
+    return panels.map((p) => {
+      if (!affectedIds.has(p.id)) return p;
+      if (destRootId) {
+        return p.state?.popoutWindowId === destRootId
+          ? p
+          : { ...p, state: { ...p.state, popoutWindowId: destRootId } };
+      }
+      return this.stripPopoutMarker(p);
+    });
+  }
+
+  private restorePopoutRootToMain(popoutRootId: string, labelPrefix = 'Return Popout'): boolean {
+    const popoutRoot = this.panels.find((p) => p.id === popoutRootId && p.state?.isPopoutRoot);
+    if (!popoutRoot) return false;
+
+    const directChildren = this.panels.filter(
+      (p) =>
+        p.id !== popoutRootId &&
+        (p.parentId === popoutRootId || (p.zone === 'floating' && p.state?.popoutWindowId === popoutRootId))
+    );
+    const allSubtreeIds = new Set<string>([popoutRootId, ...this.collectDescendants(popoutRootId).map((d) => d.id)]);
+    for (const dc of directChildren) {
+      allSubtreeIds.add(dc.id);
+      for (const d of this.collectDescendants(dc.id)) allSubtreeIds.add(d.id);
+    }
+
+    let floatIdx = 0;
+    const nextPanels = this.panels
+      .filter((p) => p.id !== popoutRootId)
+      .map((p) => {
+        if (!allSubtreeIds.has(p.id)) return p;
+        const cleaned = this.stripPopoutMarker(p);
+        if (p.parentId === popoutRootId || p.zone === 'floating') {
+          const offset = floatIdx++ * 24;
+          const resolvedSize = resolveFloatingSizeForUndock(cleaned, cleaned.floatingPos?.width, cleaned.floatingPos?.height, {
+            width: 380,
+            height: 300,
+          });
+          return {
+            ...cleaned,
+            parentId: undefined,
+            zone: 'floating' as const,
+            floatingPos: cleaned.floatingPos ?? {
+              x: 150 + offset,
+              y: 110 + offset,
+              width: resolvedSize.width,
+              height: resolvedSize.height,
+              zIndex: 620 + floatIdx,
+            },
+          };
+        }
+        return cleaned;
+      });
+
+    const nextGrids = deepCloneSeamGrids(this.seamGrids);
+    delete nextGrids[popoutRootId];
+    this.commitMutation(`${labelPrefix} "${popoutRoot.title}"`, nextPanels, nextGrids, true);
+    this.inMemoryPopoutHandler?.closePopout?.(popoutRootId);
+    return true;
+  }
+
+  public handlePopoutWindowClosed(popoutRootId: string): void {
+    const popoutRoot = this.panels.find((p) => p.id === popoutRootId && p.state?.isPopoutRoot);
+    if (!popoutRoot) {
+      this.returnInMemoryPopoutPanel(popoutRootId);
+      return;
+    }
+
+    if (this.popoutCloseBehavior === 'return') {
+      this.restorePopoutRootToMain(popoutRootId, 'Return');
+      return;
+    }
+
+    const dropIds = new Set<string>([popoutRootId, ...this.collectDescendants(popoutRootId).map((d) => d.id)]);
+    for (const p of this.panels) {
+      if (p.zone === 'floating' && p.state?.popoutWindowId === popoutRootId) {
+        dropIds.add(p.id);
+        for (const d of this.collectDescendants(p.id)) dropIds.add(d.id);
+      }
+    }
+    const nextPanels = this.panels.filter((p) => !dropIds.has(p.id));
+    const nextGrids = deepCloneSeamGrids(this.seamGrids);
+    for (const did of dropIds) {
+      delete nextGrids[did];
+    }
+    if (this.focusedPanelId && dropIds.has(this.focusedPanelId)) {
+      this.focusedPanelId = null;
+    }
+    this.commitMutation(`Close Independent Window "${popoutRoot.title}"`, nextPanels, nextGrids, true);
+    this.inMemoryPopoutHandler?.closePopout?.(popoutRootId);
+  }
+
+  public returnInMemoryPopoutPanel(idOrRootId: string): void {
+    const directRoot = this.panels.find((p) => p.id === idOrRootId && p.state?.isPopoutRoot);
+    if (directRoot) {
+      this.restorePopoutRootToMain(directRoot.id, 'Return Popout');
+      return;
+    }
+
+    const ancestorRootId = this.findAncestorPopoutRootId(idOrRootId);
+    if (ancestorRootId) {
+      this.restorePopoutRootToMain(ancestorRootId, 'Return Popout');
+      return;
+    }
+
+    const target = this.panels.find((p) => p.id === idOrRootId);
+    if (!target || !target.state?.popoutWindowId) return;
+    const nextPanels = this.panels.map((p) => (p.id === idOrRootId ? this.stripPopoutMarker(p) : p));
+    this.commitMutation(`Return Popout "${target.title}"`, nextPanels, this.seamGrids, false);
+    this.inMemoryPopoutHandler?.closePopout?.(idOrRootId);
+  }
+
   public updatePanel(id: string, updates: Partial<Panel>, recordHistory = true): void {
-    const nextPanels = this.panels.map((p) => (p.id === id ? { ...p, ...updates } : p));
+    const nextPanels = this.panels.map((p) => {
+      if (p.id !== id) return p;
+      const merged: Panel = { ...p, ...updates };
+      if (updates.state && typeof document !== 'undefined') {
+        const el = document.querySelector<HTMLElement>(`[data-panel-id="${CSS.escape(id)}"]`);
+        if (el) {
+          const rect = el.getBoundingClientRect();
+          const nextState = { ...merged.state };
+          if (updates.state.fixedWidth === true && nextState.fixedWidthPx === undefined && rect.width > 0) {
+            nextState.fixedWidthPx = Math.round(rect.width);
+          }
+          if (updates.state.fixedHeight === true && nextState.fixedHeightPx === undefined && rect.height > 0) {
+            nextState.fixedHeightPx = Math.round(rect.height);
+          }
+          merged.state = nextState;
+        }
+      }
+      return merged;
+    });
     if (recordHistory) {
       this.commitMutation('Update Panel', nextPanels);
     } else {
@@ -493,6 +739,17 @@ export class WorkspaceController {
   public floatPanel(id: string, pos?: Partial<FloatingPosition>): boolean {
     const target = this.panels.find((p) => p.id === id);
     if (!target || isProtectedAppFramePanel(target)) return false;
+
+    if (this.resolveEffectiveFloatingMode() === 'native-window' && !target.state?.allowInWindowFloat) {
+      void this.popoutPanel(id, pos);
+      return true;
+    }
+
+    const srcPopoutRoot = this.findAncestorPopoutRootId(id);
+    if (srcPopoutRoot && this.popoutFloatingBehavior === 'popout-new-window') {
+      void this.popoutPanel(id, pos);
+      return true;
+    }
 
     const maxZ = this.panels.reduce(
       (m, p) => (p.zone === 'floating' && p.floatingPos ? Math.max(m, p.floatingPos.zIndex || 600) : m),
@@ -509,7 +766,18 @@ export class WorkspaceController {
 
     const res = this.engine.floatPanel(id, nextPos, this.panels);
     if (!res) return false;
-    this.commitMutation(`Float "${target.title}"`, res.panels as Panel[], res.seamGrids, false);
+
+    const keepLocalPopout = Boolean(srcPopoutRoot && this.popoutFloatingBehavior === 'local');
+    const subtreeIds = new Set<string>([id, ...this.collectDescendants(id).map((d) => d.id)]);
+    const nextPanels = (res.panels as Panel[]).map((p) => {
+      if (!subtreeIds.has(p.id)) return p;
+      if (keepLocalPopout && srcPopoutRoot) {
+        return { ...p, state: { ...p.state, popoutWindowId: srcPopoutRoot } };
+      }
+      return this.stripPopoutMarker(p);
+    });
+
+    this.commitMutation(`Float "${target.title}"`, nextPanels, res.seamGrids, true);
     this.focusPanel(id);
     return true;
   }
@@ -697,21 +965,24 @@ export class WorkspaceController {
     }
 
     const extracted = this.engine.extractPanelAndResolve(sourcePanelId, this.panels, this.seamGrids);
+    const targetPopoutRootId = this.findAncestorPopoutRootId(targetPanelId, extracted.panels as Panel[]);
     const nextPanels = extracted.panels
       .filter((p) => p.id !== sourcePanelId)
-      .map((p) =>
-        p.id === targetPanelId
-          ? {
-              ...p,
-              state: {
-                ...p.state,
-                isTab: true,
-                tabs: merged,
-                activeTabId: incomingTabs[0]?.id ?? p.id,
-              },
-            }
-          : p
-      );
+      .map((p) => {
+        if (p.id !== targetPanelId) return p;
+        const baseState = targetPopoutRootId
+          ? { ...p.state, popoutWindowId: targetPopoutRootId }
+          : this.stripPopoutMarker(p as Panel).state;
+        return {
+          ...p,
+          state: {
+            ...baseState,
+            isTab: true,
+            tabs: merged,
+            activeTabId: incomingTabs[0]?.id ?? p.id,
+          },
+        };
+      });
 
     this.commitMutation(`Stack "${source.title}" into "${target.title}"`, nextPanels, extracted.seamGrids);
     this.focusPanel(targetPanelId);
@@ -726,22 +997,30 @@ export class WorkspaceController {
     const panel = this.panels.find((p) => p.id === panelId);
     if (!panel || isProtectedAppFramePanel(panel)) return;
     this.draggedPanel = panel;
+    const mainRoot = this.panels.find((p) => isProtectedAppFramePanel(p) && !p.state?.isPopoutRoot);
+    this.activeDragRootId = this.findAncestorPopoutRootId(panelId) ?? mainRoot?.id ?? null;
     this.beginGesture(`Move / Dock "${panel.title}"`);
-    this.recomputeZones();
+    this.recomputeZones(undefined, this.activeDragRootId);
     this.notify();
   }
 
   public updateDockDragPointer(
     clientX: number,
     clientY: number,
-    measureContainer: (id: string) => Rect | null
+    measureContainer: (id: string) => Rect | null,
+    targetRootId?: string | null
   ): void {
     if (!this.draggedPanel) return;
-    this.recomputeZones(measureContainer);
+    const mainRoot = this.panels.find((p) => isProtectedAppFramePanel(p) && !p.state?.isPopoutRoot);
+    const resolvedRootId =
+      targetRootId !== undefined ? targetRootId : (this.activeDragRootId ?? mainRoot?.id ?? null);
+    const rootChanged = this.activeDragRootId !== resolvedRootId;
+    this.activeDragRootId = resolvedRootId;
+    this.recomputeZones(measureContainer, resolvedRootId);
     const hit = hitTestSeamZones(clientX, clientY, this.computedSeamZones);
     const nextZone = hit ?? null;
 
-    if (this.activeSeamZone?.key !== nextZone?.key) {
+    if (rootChanged || this.activeSeamZone?.key !== nextZone?.key) {
       this.activeSeamZone = nextZone;
       this.engine.setActiveSeamZone(nextZone);
       this.notify();
@@ -758,11 +1037,13 @@ export class WorkspaceController {
     const dragged = this.draggedPanel;
     const zone = this.activeSeamZone;
     const tabTargetId = this.hoveredTabTargetPanelId;
+    const dragRootId = this.activeDragRootId;
 
     this.draggedPanel = null;
     this.activeSeamZone = null;
     this.computedSeamZones = [];
     this.hoveredTabTargetPanelId = null;
+    this.activeDragRootId = null;
     this.engine.setActiveSeamZone(null);
     this.engine.setComputedSeamZones([]);
 
@@ -777,18 +1058,16 @@ export class WorkspaceController {
     if (zone) {
       const res = this.engine.dockPanelIntoSeamZone(dragged, zone, this.panels);
       if (res) {
-        this.panels = res.panels as Panel[];
-        this.seamGrids = deepCloneSeamGrids(res.seamGrids);
+        const syncedPanels = this.syncSubtreePopoutOwnership(dragged.id, res.panels as Panel[]);
+        this.commitMutation(`Dock "${dragged.title}"`, syncedPanels, res.seamGrids, true);
         this.commitGesture();
-        this.persistCurrent();
-        this.notify();
         return true;
       }
     }
 
     // Empty-space auto-float policy if dropped outside any zone
     const policy = this.engine.getDropPolicy();
-    if (policy.emptySpaceBehavior === 'auto-float' && dragged.zone !== 'floating') {
+    if (policy.emptySpaceBehavior === 'auto-float' && (dragged.zone !== 'floating' || dragRootId)) {
       const w = dragged.floatingPos?.width ?? 360;
       const h = dragged.floatingPos?.height ?? 280;
       const x = Math.max(16, (clientX ?? 200) - Math.round(w / 2));
@@ -808,13 +1087,17 @@ export class WorkspaceController {
     this.activeSeamZone = null;
     this.computedSeamZones = [];
     this.hoveredTabTargetPanelId = null;
+    this.activeDragRootId = null;
     this.engine.setActiveSeamZone(null);
     this.engine.setComputedSeamZones([]);
     this.historyAdapter.cancelGesture();
     this.notify();
   }
 
-  private recomputeZones(measureContainer?: (id: string) => Rect | null): void {
+  private recomputeZones(
+    measureContainer?: (id: string) => Rect | null,
+    targetRootId?: string | null
+  ): void {
     if (!this.draggedPanel) {
       this.computedSeamZones = [];
       return;
@@ -843,11 +1126,28 @@ export class WorkspaceController {
       panelsById.set(this.panels[i].id, this.panels[i]);
     }
 
+    const activePopoutRoot = Boolean(
+      targetRootId && panelsById.get(targetRootId)?.state?.isPopoutRoot
+    );
+
     const zones: SeamZone[] = [];
     for (const root of this.panels) {
       if (root.id === this.draggedPanel.id) continue;
       const isRootContainer = root.variant === 'app-frame' || root.type === 'app-frame' || root.zone === 'floating';
       if (!isRootContainer) continue;
+
+      if (activePopoutRoot) {
+        const matchPopoutRoot = root.id === targetRootId;
+        const matchLocalFloat =
+          root.zone === 'floating' &&
+          this.popoutFloatingBehavior === 'local' &&
+          root.state?.popoutWindowId === targetRootId;
+        if (!matchPopoutRoot && !matchLocalFloat) continue;
+      } else {
+        if (root.state?.isPopoutRoot) continue;
+        if (root.zone === 'floating' && root.state?.popoutWindowId) continue;
+      }
+
       const grid = this.seamGrids[root.id];
       if (!grid) continue;
       const rootZ = root.variant === 'app-frame' ? 0 : (root.floatingPos?.zIndex ?? 600);
@@ -901,7 +1201,102 @@ export class WorkspaceController {
   ): Promise<boolean> {
     const target = this.panels.find((p) => p.id === id);
     if (!target || isProtectedAppFramePanel(target)) return false;
-    if (typeof window === 'undefined') return false;
+    const bridge = globalPlatformRegistry.getHostBridge();
+    if (typeof window === 'undefined' && !bridge.openPopoutWindow && !this.inMemoryPopoutHandler) {
+      return false;
+    }
+    const label = `awe-popout-${sanitizeWindowLabel(target.id)}`;
+    const w = options?.width ?? target.floatingPos?.width ?? 680;
+    const h = options?.height ?? target.floatingPos?.height ?? 520;
+
+    // Path A: Native Host Bridge (Tauri / Electron / CEF)
+    if (bridge.openPopoutWindow) {
+      if (!bridge.closePopoutWindow && (import.meta as any).env?.DEV) {
+        console.warn(
+          '[AWE Popout] HostWindowBridge.openPopoutWindow is set without closePopoutWindow. Popout restore/close calls may rely on window.close() fallback.'
+        );
+      }
+    } else if (this.inMemoryPopoutHandler) {
+      // Path B: Browser Same-Origin Live DOM Popout (Chromeless SeamGrid Root, Single Runtime)
+      if (isTauriRuntime() && (import.meta as any).env?.DEV) {
+        console.warn(
+          '[AWE Popout] Tauri runtime detected without HostWindowBridge.openPopoutWindow. Call globalPlatformRegistry.setHostBridge(createTauriHostBridge({ getCurrentWindow, WebviewWindow })) for native OS popouts.'
+        );
+      }
+
+      const existingPopoutRootId = this.findAncestorPopoutRootId(target.id);
+      if (existingPopoutRootId) {
+        const directInPopout = this.panels.filter((p) => p.parentId === existingPopoutRootId);
+        if (directInPopout.length === 1 && directInPopout[0].id === target.id) {
+          await this.inMemoryPopoutHandler.openPopout(target, {
+            width: w,
+            height: h,
+            x: options?.x,
+            y: options?.y,
+            popoutRootId: existingPopoutRootId,
+          });
+          return true;
+        }
+      }
+
+      const popoutRootId = this.panels.some((p) => p.id === label)
+        ? `${label}-${Date.now().toString(36)}`
+        : label;
+
+      const ok = Boolean(
+        await this.inMemoryPopoutHandler.openPopout(target, {
+          width: w,
+          height: h,
+          x: options?.x,
+          y: options?.y,
+          popoutRootId,
+        })
+      );
+      if (!ok) {
+        console.warn(`[AWE Popout] Browser popup blocked for panel "${target.title}". Panel preserved in workspace.`);
+        return false;
+      }
+
+      const extracted =
+        target.zone !== 'floating'
+          ? this.engine.extractPanelAndResolve(target.id, this.panels, this.seamGrids)
+          : { panels: this.panels, seamGrids: this.seamGrids };
+
+      const popoutRoot: Panel = {
+        id: popoutRootId,
+        title: target.title,
+        type: 'app-frame',
+        zone: 'center',
+        variant: 'app-frame',
+        state: {
+          isPopoutRoot: true,
+          popoutWindowId: popoutRootId,
+        },
+      };
+
+      const nextPanels = [
+        ...(extracted.panels as Panel[]).map((p) => {
+          if (p.id !== target.id) return p;
+          const { peeledFrom: _peeled, ...restState } = p.state ?? {};
+          return {
+            ...p,
+            zone: 'center' as const,
+            parentId: popoutRootId,
+            floatingPos: undefined,
+            state: { ...restState, popoutWindowId: popoutRootId },
+          };
+        }),
+        popoutRoot,
+      ];
+
+      this.commitMutation(
+        `Popout "${target.title}"`,
+        nextPanels,
+        extracted.seamGrids,
+        true
+      );
+      return true;
+    }
 
     const descendants = this.collectDescendants(target.id);
     const descendantIds = new Set(descendants.map((d) => d.id));
@@ -927,12 +1322,9 @@ export class WorkspaceController {
     if (target.headerVariant) url.searchParams.set('headerVariant', target.headerVariant);
     url.searchParams.set('theme', this.theme);
 
-    const w = options?.width ?? target.floatingPos?.width ?? 680;
-    const h = options?.height ?? target.floatingPos?.height ?? 520;
-
     const spec: PopoutWindowSpec = {
       panelId: target.id,
-      label: `awe-popout-${sanitizeWindowLabel(target.id)}`,
+      label,
       title: target.title,
       url: url.toString(),
       width: w,
@@ -941,7 +1333,6 @@ export class WorkspaceController {
       y: options?.y,
     };
 
-    const bridge = globalPlatformRegistry.getHostBridge();
     let opened = false;
 
     if (bridge.openPopoutWindow) {
@@ -1003,21 +1394,60 @@ export class WorkspaceController {
     this.notify();
   }
 
+  private pruneEmptyPopoutRoots(
+    panels: Panel[],
+    grids: Record<string, SeamGrid>
+  ): { panels: Panel[]; seamGrids: Record<string, SeamGrid>; closedIds: string[] } {
+    const popoutRoots = panels.filter((p) => p.state?.isPopoutRoot === true);
+    if (popoutRoots.length === 0) {
+      return { panels, seamGrids: grids, closedIds: [] };
+    }
+
+    const emptyIds = new Set<string>();
+    const closedIds: string[] = [];
+    for (const root of popoutRoots) {
+      const hasOccupants = panels.some(
+        (c) =>
+          c.id !== root.id &&
+          (c.parentId === root.id || (c.zone === 'floating' && c.state?.popoutWindowId === root.id))
+      );
+      if (!hasOccupants) {
+        emptyIds.add(root.id);
+        closedIds.push(root.id);
+      }
+    }
+    if (emptyIds.size === 0) {
+      return { panels, seamGrids: grids, closedIds: [] };
+    }
+
+    const nextPanels = panels.filter((p) => !emptyIds.has(p.id));
+    const nextGrids = deepCloneSeamGrids(grids);
+    for (const eid of emptyIds) {
+      delete nextGrids[eid];
+    }
+    return { panels: nextPanels, seamGrids: nextGrids, closedIds };
+  }
+
   private commitMutation(
     label: string,
     nextPanels: CorePanelDescriptor[],
     explicitGrids?: Record<string, SeamGrid>,
     resyncEngine = true
   ): void {
+    let resolvedPanels = nextPanels as Panel[];
+    let resolvedGrids = explicitGrids ? deepCloneSeamGrids(explicitGrids) : this.seamGrids;
+
+    const pruned = this.pruneEmptyPopoutRoots(resolvedPanels, resolvedGrids);
+    resolvedPanels = pruned.panels;
+    resolvedGrids = pruned.seamGrids;
+
     if (resyncEngine) {
-      const grids = this.engine.reset(nextPanels, explicitGrids ?? this.seamGrids);
+      const grids = this.engine.reset(resolvedPanels, resolvedGrids);
       this.panels = [...(this.engine.getSnapshot().panels as Panel[])];
       this.seamGrids = deepCloneSeamGrids(grids);
     } else {
-      this.panels = nextPanels as Panel[];
-      if (explicitGrids) {
-        this.seamGrids = deepCloneSeamGrids(explicitGrids);
-      }
+      this.panels = resolvedPanels;
+      this.seamGrids = deepCloneSeamGrids(resolvedGrids);
     }
 
     if (this.historyEnabled && !this.historyAdapter.isApplyingHistory()) {
@@ -1028,6 +1458,10 @@ export class WorkspaceController {
     }
     this.persistCurrent();
     this.notify();
+
+    for (const cid of pruned.closedIds) {
+      this.inMemoryPopoutHandler?.closePopout?.(cid);
+    }
   }
 
   private persistCurrent(): void {

@@ -10,6 +10,7 @@ import {
   WorkspaceControllerState,
   isPopoutWindow,
   isProtectedAppFramePanel,
+  projectFullscreenSeamGrid,
 } from '@awe/core';
 import { AppFrameSlots, AppFrameView, WindowChromeMode } from './AppFrameView';
 import { DropZoneOverlayView } from './DropZoneOverlayView';
@@ -18,6 +19,7 @@ import { KeyboardDispatcher } from './KeyboardDispatcher';
 import { PanelBodyPool } from './PanelBodyPool';
 import { PanelContainerSlots, PanelContainerView } from './PanelContainerView';
 import { PopoutHostController } from './PopoutHostController';
+import { SameOriginPopoutManager } from './SameOriginPopoutManager';
 import { SeamGridView } from './SeamGridView';
 import { TouchHoldController } from './TouchHoldController';
 
@@ -28,7 +30,6 @@ export interface MountAweWorkspaceOptions extends WorkspaceControllerOptions {
   readonly appFrameSlots?: AppFrameSlots;
   readonly panelSlots?: PanelContainerSlots;
   readonly autoHandlePopout?: boolean;
-  readonly onPopoutRestore?: () => void;
   readonly resolveRenderer?: (
     panel: Panel,
     viewType: string,
@@ -109,11 +110,61 @@ export function mountAweWorkspace(
   const floatingViews = new Map<string, FloatingWindowView>();
   const gridViews = new Map<string, SeamGridView>();
 
+  const mainAppPanel = controller
+    .getState()
+    .panels.find((p) => isProtectedAppFramePanel(p) && !p.state?.isPopoutRoot);
+  const mainRootId = mainAppPanel?.id ?? 'app-root';
+
+  const popoutManager = new SameOriginPopoutManager({
+    controller,
+    sourceEl: wrapperEl,
+    getTheme: () => controller.getState().theme,
+  });
+  controller.setInMemoryPopoutHandler(popoutManager);
+
+  const mainScreenOffset = {
+    x: typeof window !== 'undefined' ? (window.screenX ?? 0) : 0,
+    y: typeof window !== 'undefined' ? (window.screenY ?? 0) : 0,
+  };
+  const calibrateAbort = new AbortController();
+  if (typeof window !== 'undefined') {
+    window.addEventListener(
+      'pointermove',
+      (ev: PointerEvent) => {
+        if (ev.view === window) {
+          mainScreenOffset.x = ev.screenX - ev.clientX;
+          mainScreenOffset.y = ev.screenY - ev.clientY;
+        }
+      },
+      { passive: true, signal: calibrateAbort.signal }
+    );
+  }
+
   let touchHold: TouchHoldController;
   const onMoveFallback = (panel: Panel, downEv: PointerEvent) => {
     floatingViews.get(panel.id)?.startMove(downEv);
   };
-  touchHold = new TouchHoldController({ controller, onMoveFallback });
+  touchHold = new TouchHoldController({
+    controller,
+    onMoveFallback,
+    getWindowTargets: () => [
+      ...popoutManager.getWindowTargets(),
+      {
+        rootId: mainRootId,
+        win: window,
+        doc: document,
+        containsScreenPoint: (sx: number, sy: number) => {
+          const lx = sx - mainScreenOffset.x;
+          const ly = sy - mainScreenOffset.y;
+          return lx >= 0 && lx <= window.innerWidth && ly >= 0 && ly <= window.innerHeight;
+        },
+        toLocalPoint: (sx: number, sy: number) => ({
+          x: sx - mainScreenOffset.x,
+          y: sy - mainScreenOffset.y,
+        }),
+      },
+    ],
+  });
 
   const getPanelView = (panel: Panel): PanelContainerView => {
     let view = panelViews.get(panel.id);
@@ -144,20 +195,18 @@ export function mountAweWorkspace(
     return gv;
   };
 
-  const appPanel = controller.getState().panels.find((p) => isProtectedAppFramePanel(p));
   const appFrame = new AppFrameView({
     controller,
-    appPanelId: appPanel?.id ?? 'app-root',
-    title: options.appTitle ?? appPanel?.title ?? 'AWE Workspace',
+    appPanelId: mainRootId,
+    title: options.appTitle ?? mainAppPanel?.title ?? 'AWE Workspace',
     windowChrome: options.windowChrome,
     slots: options.appFrameSlots,
-    onPopoutRestore: options.onPopoutRestore,
   });
 
   const floatingLayerEl = document.createElement('div');
   floatingLayerEl.className = 'awe-floating-layer';
 
-  const dropOverlay = new DropZoneOverlayView();
+  const dropOverlay = new DropZoneOverlayView({ doc: document });
   const keyboardDispatcher = new KeyboardDispatcher(controller);
 
   wrapperEl.appendChild(appFrame.el);
@@ -175,6 +224,8 @@ export function mountAweWorkspace(
     const panelsById = new Map<string, Panel>();
     for (const p of state.panels) panelsById.set(p.id, p);
 
+    const fsPanel = state.panels.find((p) => p.isFullScreen && !p.state?.popoutWindowId);
+
     // Prepare SeamGridViews for any non-app-frame container panels with docked children
     const dockedChildrenByParent = new Map<string, Panel[]>();
     for (const p of state.panels) {
@@ -188,7 +239,10 @@ export function mountAweWorkspace(
     const activeNestedGrids = new Map<string, SeamGridView>();
     for (const [parentId, children] of dockedChildrenByParent.entries()) {
       const parentPanel = panelsById.get(parentId);
-      if (!parentPanel || isProtectedAppFramePanel(parentPanel)) continue;
+      if (!parentPanel || (isProtectedAppFramePanel(parentPanel) && !parentPanel.state?.isPopoutRoot)) {
+        continue;
+      }
+      if (parentPanel.state?.isPopoutRoot) continue;
       if (children.length === 0) continue;
       const grid: SeamGrid | undefined = state.seamGrids[parentId];
       if (!grid) continue;
@@ -204,19 +258,42 @@ export function mountAweWorkspace(
       }
     }
 
-    // Render root app-frame SeamGrid
-    const rootId = appPanel?.id ?? 'app-root';
-    const rootGrid = state.seamGrids[rootId];
+    // Render root app-frame SeamGrid with non-destructive fullscreen projection when active
+    const rootGrid = state.seamGrids[mainRootId];
     if (rootGrid) {
-      const rootGridView = getGridView(rootId);
+      const rootGridView = getGridView(mainRootId);
       if (rootGridView.el.parentElement !== appFrame.workspaceHostEl) {
         appFrame.workspaceHostEl.insertBefore(rootGridView.el, floatingLayerEl);
       }
-      rootGridView.render(rootGrid, panelsById, state.focusedPanelId, activeNestedGrids);
+      const effectiveRootGrid =
+        fsPanel && fsPanel.zone !== 'floating'
+          ? projectFullscreenSeamGrid(rootGrid, panelsById, fsPanel.id)
+          : rootGrid;
+      rootGridView.render(effectiveRootGrid, panelsById, state.focusedPanelId, activeNestedGrids);
     }
 
-    // Render Floating Windows
-    const floatingPanels = state.panels.filter((p) => p.zone === 'floating' && !isProtectedAppFramePanel(p));
+    // Render Chromeless Live Same-Origin Popout Roots (100% SeamGrid parity, zero AppFrame)
+    const popoutRoots = state.panels.filter((p) => p.state?.isPopoutRoot === true);
+    const activePopoutIds = new Set<string>();
+    for (const pr of popoutRoots) {
+      const popGrid = state.seamGrids[pr.id];
+      if (!popGrid) continue;
+      const gv = getGridView(pr.id);
+      gv.render(popGrid, panelsById, state.focusedPanelId, activeNestedGrids);
+      if (popoutManager.syncPopoutGrid(pr.id, pr.title, gv, state)) {
+        activePopoutIds.add(pr.id);
+      }
+    }
+    popoutManager.pruneClosed(activePopoutIds);
+
+    // Render Floating Windows (floating windows stay visible during fullscreen unless visibleInFocusMode === false)
+    const floatingPanels = state.panels.filter(
+      (p) =>
+        p.zone === 'floating' &&
+        !p.state?.popoutWindowId &&
+        !isProtectedAppFramePanel(p) &&
+        (!fsPanel || p.id === fsPanel.id || p.state?.visibleInFocusMode !== false)
+    );
     const activeFloatingIds = new Set<string>();
     for (const fp of floatingPanels) {
       activeFloatingIds.add(fp.id);
@@ -264,7 +341,7 @@ export function mountAweWorkspace(
       }
     }
     for (const [id, gv] of gridViews.entries()) {
-      if (id !== rootId && !activeNestedGrids.has(id)) {
+      if (id !== mainRootId && !activeNestedGrids.has(id) && !activePopoutIds.has(id)) {
         gv.destroy();
         gridViews.delete(id);
       }
@@ -273,7 +350,7 @@ export function mountAweWorkspace(
     // Prune unmounted bodies for permanently closed panels/tabs
     bodyPool.pruneUnused(collectActiveViewKeys(state.panels));
 
-    dropOverlay.render(state);
+    dropOverlay.render(state, mainRootId);
   };
 
   const unsub = controller.subscribe(reconcile);
@@ -287,10 +364,13 @@ export function mountAweWorkspace(
     setWindowChrome: (mode) => appFrame.setWindowChrome(mode),
     setTouchMode: (enabled) => controller.setTouchMode(enabled),
     destroy: () => {
+      calibrateAbort.abort();
       unsub();
       keyboardDispatcher.destroy();
       touchHold.destroy();
       dropOverlay.destroy();
+      controller.setInMemoryPopoutHandler(null);
+      popoutManager.destroy();
       for (const fw of floatingViews.values()) fw.destroy();
       floatingViews.clear();
       for (const gv of gridViews.values()) gv.destroy();

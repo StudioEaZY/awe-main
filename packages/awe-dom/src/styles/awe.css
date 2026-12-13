@@ -104,10 +104,22 @@
   }
 
   .awe-app-frame--custom,
-  .awe-app-frame--native {
+  .awe-app-frame--native,
+  .awe-app-frame--none {
     border: 0;
     border-radius: 0;
     box-shadow: none;
+  }
+
+  .awe-popout-live-root {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
   }
 
   .awe-app-frame--embedded {
@@ -341,12 +353,6 @@
 
   .awe-panel[data-collapsed="true"] .awe-panel-body {
     display: none;
-  }
-
-  .awe-panel[data-fullscreen="true"] {
-    position: fixed;
-    inset: 0;
-    z-index: var(--awe-z-floating-active);
   }
 
   .awe-panel[data-variant="standard"][data-orientation="horizontal"] {
@@ -617,6 +623,15 @@
     box-shadow: var(--awe-shadow-floating);
     backdrop-filter: var(--awe-backdrop-filter);
     overflow: hidden;
+  }
+
+  .awe-floating-window[data-fullscreen="true"] {
+    transform: none !important;
+    inset: 0;
+    width: 100% !important;
+    height: 100% !important;
+    border-radius: 0;
+    z-index: var(--awe-z-floating-active);
   }
 
   .awe-floating-window[data-custom-shape="true"] {

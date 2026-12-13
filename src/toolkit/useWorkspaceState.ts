@@ -1,5 +1,12 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Panel, Layout, ZoneType } from './types';
+import {
+  Panel,
+  Layout,
+  ZoneType,
+  PopoutCloseBehavior,
+  FloatingMode,
+  PopoutFloatingBehavior,
+} from './types';
 import { EventBus } from './EventBus';
 import { SpatialTracker } from './SpatialTracker';
 import { DEFAULT_SEAM_DROP_POLICY } from './engine/types';
@@ -28,10 +35,10 @@ import {
 import { TabManager, TabItem } from './TabManager';
 import { WorkspacePersistenceAdapter, WorkspaceLayoutSnapshot } from './persistence';
 import { globalPanelRegistry } from './PanelRegistry';
-import { getGlobalPopoutChannel, CrossWindowEvent } from './popoutChannel';
+import { getGlobalPopoutChannel, CrossWindowEvent, isPopoutWindow, getPopoutParams } from './popoutChannel';
 import { CollapseManager } from './CollapseManager';
 import { isProtectedAppFramePanel } from './CommandRegistry';
-import { globalPlatformRegistry, sanitizeWindowLabel } from './platform';
+import { globalPlatformRegistry, isTauriRuntime, sanitizeWindowLabel } from './platform';
 import { resolveFloatingSizeForUndock } from './orientationHandshake';
 
 export interface WorkspaceSplitDefaults {
@@ -76,6 +83,9 @@ export interface WorkspaceStateOptions {
   initialDropPolicy?: Partial<SeamDropPolicy>;
   /** Opt-in layout engine adapter (e.g. createSeamLayoutEngine or createClassicIdeLayoutEngine). */
   layoutEngine?: LayoutEngineAdapter;
+  popoutCloseBehavior?: PopoutCloseBehavior;
+  floatingMode?: FloatingMode;
+  popoutFloatingBehavior?: PopoutFloatingBehavior;
 }
 
 export function clonePanelSafe(p: Panel): Panel {
@@ -99,6 +109,9 @@ export function useWorkspaceState({
   lifetimeMode = 'geometry-overlay',
   initialDropPolicy,
   layoutEngine,
+  popoutCloseBehavior = 'return',
+  floatingMode = 'auto',
+  popoutFloatingBehavior = 'route-to-main',
 }: WorkspaceStateOptions) {
   const LOCAL_STORAGE_LAYOUT_KEY = `${storagePrefix}_layouts`;
   const LOCAL_STORAGE_ACTIVE_KEY = `${storagePrefix}_active_layout`;
@@ -158,6 +171,74 @@ export function useWorkspaceState({
   dropPolicyRef.current = dropPolicy;
   const panelsRef = useRef<Panel[]>(panels);
   panelsRef.current = panels;
+
+  const popoutParamsRef = useRef(isPopoutWindow() ? getPopoutParams() : null);
+  const inPopoutWindow = Boolean(popoutParamsRef.current);
+  const windowIdRef = useRef<string>(
+    popoutParamsRef.current ? `awe-popout-${popoutParamsRef.current.panelId}` : 'main'
+  );
+  const popoutCloseBehaviorRef = useRef<PopoutCloseBehavior>(popoutCloseBehavior);
+  popoutCloseBehaviorRef.current = popoutCloseBehavior;
+  const floatingModeRef = useRef<FloatingMode>(floatingMode);
+  floatingModeRef.current = floatingMode;
+  const popoutFloatingBehaviorRef = useRef<PopoutFloatingBehavior>(popoutFloatingBehavior);
+  popoutFloatingBehaviorRef.current = popoutFloatingBehavior;
+  const screenOffsetRef = useRef<{ x: number; y: number }>({
+    x: typeof window !== 'undefined' ? (window.screenX ?? 0) : 0,
+    y: typeof window !== 'undefined' ? (window.screenY ?? 0) : 0,
+  });
+  const skipReturnOnCloseRef = useRef(false);
+  const activeCaptureRef = useRef<{ el: HTMLElement | null; pointerId: number } | null>(null);
+  const activeCrossOutgoingRef = useRef<{
+    panelId: string;
+    active: boolean;
+    sourceWindowId: string;
+    cleanPanel: Panel;
+    children: Panel[];
+  } | null>(null);
+  const activeCrossPendingAckRef = useRef<{
+    panelId: string;
+    timer: number;
+  } | null>(null);
+  const activeCrossIncomingRef = useRef<{
+    panelId: string;
+    sourceWindowId: string;
+    panel: Panel;
+    children: Panel[];
+  } | null>(null);
+  const crossCallbacksRef = useRef<{
+    detectContextualTabHotspot?: (px: number, py: number, excludeId: string | null, peeled?: string | null) => ContextualTabTarget | null;
+    detectHoveredPanel?: (px: number, py: number, excludeId: string | null) => HoveredPanelTarget | null;
+    collectFloatingRootRects?: (excludeId: string | null) => EngineFloatingRootRect[];
+    commitTabStack?: (tabTargetId: string, activeDragged: Panel) => void;
+    commitSeamZoneDrop?: (zone: SeamZone, activeDragged: Panel) => void;
+  }>({});
+
+  const collectSubtreePanels = useCallback((rootId: string, list: readonly Panel[]): Panel[] => {
+    const descendants: Panel[] = [];
+    const queue: string[] = [rootId];
+    const seen = new Set<string>([rootId]);
+    while (queue.length > 0) {
+      const pid = queue.shift()!;
+      for (const p of list) {
+        if (p.parentId === pid && !seen.has(p.id)) {
+          seen.add(p.id);
+          descendants.push(clonePanelSafe(p));
+          queue.push(p.id);
+        }
+      }
+    }
+    return descendants;
+  }, []);
+
+  const broadcastCrossWindow = useCallback((channel: ReturnType<typeof getGlobalPopoutChannel>, ev: CrossWindowEvent) => {
+    channel.publish(ev);
+    if (typeof window !== 'undefined' && window.opener) {
+      try {
+        window.opener.postMessage(ev, '*');
+      } catch {}
+    }
+  }, []);
 
   useEffect(() => {
     const prevEngine = prevEnginePropRef.current;
@@ -348,12 +429,97 @@ export function useWorkspaceState({
     triggerLog('Workspace presets loaded.', 'success', 'INIT', { source: 'storage' });
   }, []);
 
-  // Listen for Popout return IPC messages and window.opener events
+  // Calibrate screen-to-client coordinate offset & handle popout close behavior cleanly
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onCalibrateMove = (ev: PointerEvent) => {
+      screenOffsetRef.current = {
+        x: ev.screenX - ev.clientX,
+        y: ev.screenY - ev.clientY,
+      };
+    };
+    window.addEventListener('pointermove', onCalibrateMove, { passive: true });
+
+    const onBeforeUnload = () => {
+      if (!inPopoutWindow || !popoutParamsRef.current) return;
+      const rootParamId = popoutParamsRef.current.panelId;
+      let resolvedCloseBehavior: PopoutCloseBehavior = popoutCloseBehaviorRef.current;
+      try {
+        const stored = window.localStorage?.getItem('awe_demo3_popout_close_behavior');
+        if (stored === 'return' || stored === 'close') {
+          resolvedCloseBehavior = stored;
+        }
+      } catch {}
+
+      if (!skipReturnOnCloseRef.current && resolvedCloseBehavior === 'return') {
+        const live = panelsRef.current.filter((p) => !isProtectedAppFramePanel(p));
+        const rootMatch = live.find((p) => p.id === rootParamId) ?? live[0];
+        if (rootMatch) {
+          const popRootPanel = panelsRef.current.find((p) => isProtectedAppFramePanel(p));
+          const children = live
+            .filter((p) => p.id !== rootMatch.id)
+            .map((p) =>
+              p.parentId === popRootPanel?.id
+                ? {
+                    ...p,
+                    parentId: undefined,
+                    zone: 'floating' as const,
+                    floatingPos: p.floatingPos ?? { x: 180, y: 140, width: 360, height: 280, zIndex: 650 },
+                  }
+                : p
+            );
+          const restoredRoot: Panel = {
+            ...rootMatch,
+            parentId: undefined,
+            zone: 'floating',
+            floatingPos: rootMatch.floatingPos ?? {
+              x: 160,
+              y: 120,
+              width: window.innerWidth,
+              height: window.innerHeight,
+              zIndex: 650,
+            },
+          };
+          const payload: CrossWindowEvent = {
+            type: 'RETURN_PANEL',
+            panelId: restoredRoot.id,
+            panelType: restoredRoot.type,
+            panelTitle: restoredRoot.title,
+            targetZone: 'floating',
+            width: window.innerWidth,
+            height: window.innerHeight,
+            state: restoredRoot.state,
+            panel: restoredRoot,
+            children,
+          };
+          getGlobalPopoutChannel().publish(payload);
+          if (window.opener) {
+            try {
+              window.opener.postMessage(payload, '*');
+            } catch {}
+          }
+        }
+      }
+
+      try {
+        window.localStorage?.removeItem(`awe_popout_panel_${rootParamId}`);
+      } catch {}
+    };
+
+    if (inPopoutWindow) {
+      window.addEventListener('beforeunload', onBeforeUnload);
+    }
+    return () => {
+      window.removeEventListener('pointermove', onCalibrateMove);
+      if (inPopoutWindow) {
+        window.removeEventListener('beforeunload', onBeforeUnload);
+      }
+    };
+  }, [inPopoutWindow]);
+
+  // Listen for Popout return & symmetric bidirectional cross-window drag IPC
   useEffect(() => {
     const popoutChannel = getGlobalPopoutChannel();
-
-    const lastDetectedZoneRef = { current: null as ZoneType | null };
-    const activeCrossDragMetaRef = { current: null as { panelId: string; panelType?: string; panelTitle?: string; state?: any } | null };
 
     const handleRestorePanel = (
       panelId: string,
@@ -479,7 +645,24 @@ export function useWorkspaceState({
       triggerLog(`Restored panel "${panelTitle || panelId}" into ${effectiveZone} workspace.`, 'success', 'PANEL_DOCK', { panelId, zone: effectiveZone });
     };
 
-    const unsubscribe = popoutChannel.subscribe((event: CrossWindowEvent) => {
+    const clearCrossDropHighlight = (panelId?: string) => {
+      if (panelId && activeCrossIncomingRef.current && activeCrossIncomingRef.current.panelId !== panelId) {
+        return;
+      }
+      activeCrossIncomingRef.current = null;
+      draggedPanelRef.current = null;
+      setDraggedPanel(null);
+      setActiveSeamZone(null);
+      setComputedSeamZones([]);
+      setHoveredPanelTarget(null);
+      setContextualTabTarget(null);
+      setVisualizerDropResolution(null);
+      setPointerPos(null);
+      engineRef.current?.setActiveDropTarget?.(null);
+      engineRef.current?.setComputedDropTargets?.([]);
+    };
+
+    const handleCrossEvent = (event: CrossWindowEvent) => {
       if (event.type === 'RETURN_PANEL') {
         handleRestorePanel(
           event.panelId,
@@ -495,105 +678,294 @@ export function useWorkspaceState({
           event.children
         );
       } else if (event.type === 'CROSS_DOCK_DRAG_START') {
-        activeCrossDragMetaRef.current = {
+        if (event.sourceWindowId === windowIdRef.current) return;
+        const incomingPanel: Panel = event.panel
+          ? clonePanelSafe(event.panel)
+          : {
+              id: event.panelId,
+              type: event.panelType || 'standard',
+              title: event.panelTitle || 'Panel',
+              zone: 'floating',
+              variant: 'standard',
+              state: event.state || {},
+            };
+        activeCrossIncomingRef.current = {
           panelId: event.panelId,
-          panelType: event.panelType,
-          panelTitle: event.panelTitle,
-          state: event.state,
+          sourceWindowId: event.sourceWindowId ?? 'unknown',
+          panel: incomingPanel,
+          children: Array.isArray(event.children) ? event.children.map(clonePanelSafe) : [],
         };
       } else if (event.type === 'CROSS_DOCK_DRAG_MOVE') {
-        if (typeof window === 'undefined') return;
-        const hostScreenX = window.screenX ?? (window as any).screenLeft ?? 0;
-        const hostScreenY = window.screenY ?? (window as any).screenTop ?? 0;
-        const clientX = event.screenX - hostScreenX;
-        const clientY = event.screenY - hostScreenY;
-
+        if (typeof window === 'undefined' || event.sourceWindowId === windowIdRef.current) return;
+        const localX = event.screenX - screenOffsetRef.current.x;
+        const localY = event.screenY - screenOffsetRef.current.y;
         const isInsideHost =
-          clientX >= 0 &&
-          clientX <= window.innerWidth &&
-          clientY >= 0 &&
-          clientY <= window.innerHeight;
+          localX >= 0 &&
+          localX <= window.innerWidth &&
+          localY >= 0 &&
+          localY <= window.innerHeight;
 
-        if (isInsideHost) {
-          let zone: ZoneType = 'center';
-          const xPct = clientX / Math.max(1, window.innerWidth);
-          const yPct = clientY / Math.max(1, window.innerHeight);
+        if (!isInsideHost) {
+          if (draggedPanelRef.current?.id === event.panelId) {
+            clearCrossDropHighlight(event.panelId);
+          }
+          return;
+        }
 
-          if (yPct < 0.18) zone = 'top';
-          else if (xPct < 0.20) zone = 'left';
-          else if (xPct > 0.80) zone = 'right';
-          else if (yPct > 0.80) zone = 'bottom';
-          else zone = 'center';
+        const existing = activeCrossIncomingRef.current;
+        const incomingPanel: Panel = event.panel
+          ? clonePanelSafe(event.panel)
+          : existing?.panel ?? {
+              id: event.panelId,
+              type: 'standard',
+              title: 'Panel',
+              zone: 'floating',
+              variant: 'standard',
+              state: {},
+            };
+        const incomingChildren: Panel[] = Array.isArray(event.children)
+          ? event.children.map(clonePanelSafe)
+          : existing?.children ?? [];
 
-          lastDetectedZoneRef.current = zone;
+        activeCrossIncomingRef.current = {
+          panelId: event.panelId,
+          sourceWindowId: event.sourceWindowId ?? existing?.sourceWindowId ?? 'unknown',
+          panel: incomingPanel,
+          children: incomingChildren,
+        };
+        draggedPanelRef.current = incomingPanel;
+        setDraggedPanel((prev) => (prev?.id === incomingPanel.id ? prev : incomingPanel));
 
-          setDraggedPanel((prev) => prev || {
-            id: event.panelId,
-            type: activeCrossDragMetaRef.current?.panelType || 'panel',
-            title: activeCrossDragMetaRef.current?.panelTitle || 'Independent Panel',
-            zone: 'floating',
-            variant: 'standard',
-            state: activeCrossDragMetaRef.current?.state || {},
-          });
+        const zones = engineRef.current
+          ? engineRef.current.computeDropTargets({
+              panels: panelsRef.current,
+              excludePanelId: incomingPanel.id,
+              draggedPanel: incomingPanel,
+              measureContainer: (pid: string): Rect | null => {
+                const el = document.querySelector<HTMLElement>(`[data-panel-id="${pid}"]`);
+                if (!el) return null;
+                const r = el.getBoundingClientRect();
+                return { x: r.left, y: r.top, width: r.width, height: r.height };
+              },
+            })
+          : [];
+        computedZonesRef.current = zones;
+        setComputedSeamZones(zones);
+        engineRef.current?.setComputedDropTargets?.(zones);
+        setPointerPos({ x: localX, y: localY });
 
-          popoutChannel.publish({
-            type: 'CROSS_DOCK_TARGET_HIGHLIGHT',
-            panelId: event.panelId,
-            zone,
-          });
+        const contextual = crossCallbacksRef.current.detectContextualTabHotspot?.(localX, localY, incomingPanel.id, null) ?? null;
+        if (contextual) {
+          setContextualTabTarget(contextual);
+          setHoveredPanelTarget(null);
+          setActiveSeamZone(null);
+          setVisualizerDropResolution(null);
+          engineRef.current?.setActiveDropTarget?.(null);
+          return;
+        }
+
+        setContextualTabTarget(null);
+        const hovered = crossCallbacksRef.current.detectHoveredPanel?.(localX, localY, incomingPanel.id) ?? null;
+        const floatingRects = crossCallbacksRef.current.collectFloatingRootRects?.(incomingPanel.id) ?? [];
+        const engineHit =
+          engineRef.current?.hitTestDropTarget(
+            localX,
+            localY,
+            zones,
+            floatingRects
+          ) ?? null;
+        const vizRes = resolveActiveVisualizerTarget(localX, localY, zones, hovered, engineHit);
+
+        setHoveredPanelTarget(hovered);
+        if (vizRes?.kind === 'zone' && vizRes.zone) {
+          setActiveSeamZone(vizRes.zone);
+          setVisualizerDropResolution(vizRes);
+          engineRef.current?.setActiveDropTarget?.(vizRes.zone);
+        } else if (vizRes?.kind === 'tab-stack') {
+          setActiveSeamZone(null);
+          setVisualizerDropResolution(vizRes);
+          engineRef.current?.setActiveDropTarget?.(null);
         } else {
-          lastDetectedZoneRef.current = null;
-          setDraggedPanel((prev) => (prev?.id === event.panelId ? null : prev));
-
-          popoutChannel.publish({
-            type: 'CROSS_DOCK_TARGET_HIGHLIGHT',
-            panelId: event.panelId,
-            zone: null,
-          });
+          setActiveSeamZone(engineHit);
+          setVisualizerDropResolution(null);
+          engineRef.current?.setActiveDropTarget?.(engineHit);
         }
       } else if (event.type === 'CROSS_DOCK_DRAG_END') {
-        const targetZone = lastDetectedZoneRef.current;
-        setDraggedPanel((prev) => (prev?.id === event.panelId ? null : prev));
-        lastDetectedZoneRef.current = null;
+        if (event.sourceWindowId === windowIdRef.current) return;
+        const incoming = activeCrossIncomingRef.current;
+        if (!incoming || incoming.panelId !== event.panelId) return;
 
-        if (event.drop) {
-          const hostScreenX = window.screenX ?? (window as any).screenLeft ?? 0;
-          const hostScreenY = window.screenY ?? (window as any).screenTop ?? 0;
-          const clientX = event.screenX - hostScreenX;
-          const clientY = event.screenY - hostScreenY;
+        if (!event.drop || typeof window === 'undefined') {
+          clearCrossDropHighlight(event.panelId);
+          return;
+        }
 
+        const localX = event.screenX - screenOffsetRef.current.x;
+        const localY = event.screenY - screenOffsetRef.current.y;
+        const isInsideHost =
+          localX >= 0 &&
+          localX <= window.innerWidth &&
+          localY >= 0 &&
+          localY <= window.innerHeight;
+
+        const cleanPanel: Panel = {
+          ...incoming.panel,
+          parentId: undefined,
+          state: incoming.panel.state ? { ...incoming.panel.state, peeledFrom: undefined } : undefined,
+        };
+
+        const activeZones =
+          computedZonesRef.current.length > 0
+            ? computedZonesRef.current
+            : engineRef.current?.computeDropTargets({
+                panels: panelsRef.current,
+                excludePanelId: cleanPanel.id,
+                draggedPanel: cleanPanel,
+                measureContainer: (pid: string): Rect | null => {
+                  const el = document.querySelector<HTMLElement>(`[data-panel-id="${pid}"]`);
+                  if (!el) return null;
+                  const r = el.getBoundingClientRect();
+                  return { x: r.left, y: r.top, width: r.width, height: r.height };
+                },
+              }) ?? [];
+        const contextualHotspot =
+          (crossCallbacksRef.current.detectContextualTabHotspot?.(localX, localY, cleanPanel.id, null) ?? null) ??
+          contextualTabTargetRef.current;
+        const floatingRectsEnd = crossCallbacksRef.current.collectFloatingRootRects?.(cleanPanel.id) ?? [];
+        const engineHitZone =
+          engineRef.current?.hitTestDropTarget(
+            localX,
+            localY,
+            activeZones,
+            floatingRectsEnd
+          ) ?? null;
+        const bodyTargetForViz = crossCallbacksRef.current.detectHoveredPanel?.(localX, localY, cleanPanel.id) ?? null;
+        const vizResolution =
+          resolveActiveVisualizerTarget(localX, localY, activeZones, bodyTargetForViz, engineHitZone) ??
+          visualizerDropResolutionRef.current;
+        const resolvedZone =
+          vizResolution?.kind === 'zone' && vizResolution.zone
+            ? vizResolution.zone
+            : engineHitZone ?? activeSeamZoneRef.current;
+
+        const canCommit =
+          isInsideHost || Boolean(contextualHotspot) || Boolean(resolvedZone) || vizResolution?.kind === 'tab-stack';
+
+        if (!canCommit) {
+          clearCrossDropHighlight(event.panelId);
+          return;
+        }
+
+        // Pre-seed recursive descendants of a group/core panel before docking into target window
+        if (incoming.children.length > 0) {
+          const existingIds = new Set(panelsRef.current.map((p) => p.id));
+          const addedChildren = incoming.children.filter(
+            (c) => !existingIds.has(c.id) && !isProtectedAppFramePanel(c)
+          );
+          if (addedChildren.length > 0) {
+            const nextList = [...panelsRef.current, ...addedChildren];
+            panelsRef.current = nextList;
+            setPanels(nextList);
+          }
+        }
+
+        activeCrossIncomingRef.current = null;
+
+        if (contextualHotspot && contextualHotspot.panelId !== cleanPanel.id) {
+          crossCallbacksRef.current.commitTabStack?.(contextualHotspot.panelId, cleanPanel);
+        } else if (vizResolution?.kind === 'tab-stack' && vizResolution.targetPanelId && vizResolution.targetPanelId !== cleanPanel.id) {
+          crossCallbacksRef.current.commitTabStack?.(vizResolution.targetPanelId, cleanPanel);
+        } else if (resolvedZone) {
+          crossCallbacksRef.current.commitSeamZoneDrop?.(resolvedZone, cleanPanel);
+        } else {
+          clearCrossDropHighlight(event.panelId);
           handleRestorePanel(
-            event.panelId,
-            activeCrossDragMetaRef.current?.panelType,
-            activeCrossDragMetaRef.current?.panelTitle,
-            380,
-            300,
-            activeCrossDragMetaRef.current?.state,
-            targetZone || undefined,
-            Math.max(20, Math.min(clientX - 100, window.innerWidth - 320)),
-            Math.max(20, Math.min(clientY - 30, window.innerHeight - 250))
+            cleanPanel.id,
+            cleanPanel.type,
+            cleanPanel.title,
+            cleanPanel.floatingPos?.width ?? 380,
+            cleanPanel.floatingPos?.height ?? 300,
+            cleanPanel.state,
+            inPopoutWindow ? 'center' : 'floating',
+            Math.max(20, Math.min(localX - 100, window.innerWidth - 320)),
+            Math.max(20, Math.min(localY - 30, window.innerHeight - 250)),
+            cleanPanel,
+            incoming.children
           );
         }
 
-        activeCrossDragMetaRef.current = null;
+        broadcastCrossWindow(popoutChannel, {
+          type: 'CROSS_DOCK_COMMIT_ACK',
+          panelId: event.panelId,
+          sourceWindowId: incoming.sourceWindowId,
+          targetWindowId: windowIdRef.current,
+          accepted: true,
+        });
+      } else if (event.type === 'CROSS_DOCK_COMMIT_ACK') {
+        if (!event.accepted || event.sourceWindowId !== windowIdRef.current) return;
+        const pending = activeCrossPendingAckRef.current;
+        if (pending && pending.panelId === event.panelId) {
+          window.clearTimeout(pending.timer);
+          activeCrossPendingAckRef.current = null;
+        }
+        activeCrossOutgoingRef.current = null;
+
+        if (activeTriggersCleanupRef.current) {
+          activeTriggersCleanupRef.current();
+          activeTriggersCleanupRef.current = null;
+        }
+        originSnapshotRef.current = null;
+        originLayoutSnapshotRef.current = null;
+        dockDragModeRef.current = null;
+        dragGhostMetaRef.current = null;
+        draggedPanelRef.current = null;
+
+        const descendants = collectSubtreePanels(event.panelId, panelsRef.current);
+        const dropIds = new Set<string>([event.panelId, ...descendants.map((d) => d.id)]);
+
+        let nextPanels = panelsRef.current.filter((p) => !dropIds.has(p.id));
+        if (engineRef.current) {
+          const extracted = engineRef.current.extractPanel(event.panelId, panelsRef.current);
+          nextPanels = (extracted.panels as Panel[]).filter((p) => !dropIds.has(p.id));
+          const nextGrids = engineRef.current.reset(
+            nextPanels,
+            extracted.containerLayouts
+          ) as Readonly<Record<string, SeamGrid>>;
+          seamGridsRef.current = nextGrids;
+          setSeamGrids({ ...nextGrids });
+        }
+        panelsRef.current = nextPanels;
+        setPanels(nextPanels);
+        setActiveSeamZone(null);
+        setComputedSeamZones([]);
+        setHoveredPanelTarget(null);
+        setContextualTabTarget(null);
+        setVisualizerDropResolution(null);
+        setPointerPos(null);
+        engineRef.current?.setActiveDropTarget?.(null);
+        engineRef.current?.setComputedDropTargets?.([]);
+        setDraggedPanel(null);
+
+        if (inPopoutWindow) {
+          const remaining = nextPanels.filter((p) => !isProtectedAppFramePanel(p));
+          if (remaining.length === 0) {
+            skipReturnOnCloseRef.current = true;
+            try {
+              if (popoutParamsRef.current) {
+                window.localStorage?.removeItem(`awe_popout_panel_${popoutParamsRef.current.panelId}`);
+              }
+            } catch {}
+            setTimeout(() => window.close(), 30);
+          }
+        }
       }
-    });
+    };
+
+    const unsubscribe = popoutChannel.subscribe(handleCrossEvent);
 
     const handleWindowMessage = (e: MessageEvent) => {
-      if (e.data?.type === 'RETURN_PANEL') {
-        handleRestorePanel(
-          e.data.panelId,
-          e.data.panelType,
-          e.data.panelTitle,
-          e.data.width,
-          e.data.height,
-          e.data.state,
-          e.data.targetZone,
-          undefined,
-          undefined,
-          e.data.panel,
-          e.data.children
-        );
+      if (e.data && typeof e.data.type === 'string') {
+        handleCrossEvent(e.data as CrossWindowEvent);
       }
     };
 
@@ -813,6 +1185,24 @@ export function useWorkspaceState({
         activeTriggersCleanupRef.current();
         activeTriggersCleanupRef.current = null;
       }
+      if (activeCaptureRef.current) {
+        try {
+          activeCaptureRef.current.el?.releasePointerCapture?.(activeCaptureRef.current.pointerId);
+        } catch {}
+        activeCaptureRef.current = null;
+      }
+      if (activeCrossOutgoingRef.current?.active) {
+        const out = activeCrossOutgoingRef.current;
+        activeCrossOutgoingRef.current = null;
+        broadcastCrossWindow(getGlobalPopoutChannel(), {
+          type: 'CROSS_DOCK_DRAG_END',
+          panelId: out.panelId,
+          screenX: 0,
+          screenY: 0,
+          drop: false,
+          sourceWindowId: out.sourceWindowId,
+        });
+      }
 
       const layoutSnap = originLayoutSnapshotRef.current;
       const snapshot = originSnapshotRef.current;
@@ -878,6 +1268,24 @@ export function useWorkspaceState({
       if (activeTriggersCleanupRef.current) {
         activeTriggersCleanupRef.current();
         activeTriggersCleanupRef.current = null;
+      }
+      if (activeCaptureRef.current) {
+        try {
+          activeCaptureRef.current.el?.releasePointerCapture?.(activeCaptureRef.current.pointerId);
+        } catch {}
+        activeCaptureRef.current = null;
+      }
+      if (activeCrossOutgoingRef.current?.active) {
+        const out = activeCrossOutgoingRef.current;
+        activeCrossOutgoingRef.current = null;
+        broadcastCrossWindow(getGlobalPopoutChannel(), {
+          type: 'CROSS_DOCK_DRAG_END',
+          panelId: out.panelId,
+          screenX: 0,
+          screenY: 0,
+          drop: false,
+          sourceWindowId: out.sourceWindowId,
+        });
       }
     };
   }, []);
@@ -961,8 +1369,16 @@ export function useWorkspaceState({
     const startX = e.clientX;
     const startY = e.clientY;
     const slop = getTouchSlop(e);
+    const pointerTarget = ('currentTarget' in e ? (e.currentTarget as HTMLElement | null) : null) ?? null;
+    const pointerId = 'pointerId' in e ? (e as PointerEvent).pointerId : -1;
 
     const initDrag = (pointerX: number, pointerY: number) => {
+      if (pointerTarget && pointerId >= 0) {
+        try {
+          pointerTarget.setPointerCapture?.(pointerId);
+          activeCaptureRef.current = { el: pointerTarget, pointerId };
+        } catch {}
+      }
       // 1. Atomic snapshot BEFORE mutating layout (supports exact restore on ESC / right-click / empty-space-cancel)
       originSnapshotRef.current = clonePanelSafe(panel);
       originLayoutSnapshotRef.current = {
@@ -1290,7 +1706,72 @@ export function useWorkspaceState({
 
   const handleUndockPanel = (id: string, clientX?: number, clientY?: number, width?: number, height?: number) => {
     const targetPanel = panelsRef.current.find((p) => p.id === id);
-    if (isProtectedAppFramePanel(targetPanel)) return;
+    if (!targetPanel || isProtectedAppFramePanel(targetPanel)) return;
+
+    const effectiveFloatMode =
+      floatingModeRef.current === 'native-window'
+        ? 'native-window'
+        : floatingModeRef.current === 'in-window'
+          ? 'in-window'
+          : isTauriRuntime() && Boolean(globalPlatformRegistry.getHostBridge().openPopoutWindow)
+            ? 'native-window'
+            : 'in-window';
+
+    if (effectiveFloatMode === 'native-window' && !targetPanel.state?.allowInWindowFloat) {
+      void handlePopoutPanel(id, width, height);
+      return;
+    }
+
+    if (inPopoutWindow && popoutFloatingBehaviorRef.current === 'popout-new-window') {
+      void handlePopoutPanel(id, width, height);
+      return;
+    }
+
+    if (inPopoutWindow && popoutFloatingBehaviorRef.current === 'route-to-main') {
+      const descendants = collectSubtreePanels(id, panelsRef.current);
+      const dropIds = new Set<string>([id, ...descendants.map((d) => d.id)]);
+      const cleanedPanel: Panel = {
+        ...clonePanelSafe(targetPanel),
+        parentId: undefined,
+        zone: 'floating',
+      };
+      broadcastCrossWindow(getGlobalPopoutChannel(), {
+        type: 'RETURN_PANEL',
+        panelId: id,
+        panelType: cleanedPanel.type,
+        panelTitle: cleanedPanel.title,
+        targetZone: 'floating',
+        width: width ?? cleanedPanel.floatingPos?.width ?? 360,
+        height: height ?? cleanedPanel.floatingPos?.height ?? 280,
+        state: cleanedPanel.state,
+        panel: cleanedPanel,
+        children: descendants,
+      });
+
+      let nextPanels = panelsRef.current.filter((p) => !dropIds.has(p.id));
+      if (engineRef.current) {
+        const extracted = engineRef.current.extractPanel(id, panelsRef.current);
+        nextPanels = (extracted.panels as Panel[]).filter((p) => !dropIds.has(p.id));
+        const nextGrids = engineRef.current.reset(
+          nextPanels,
+          extracted.containerLayouts
+        ) as Readonly<Record<string, SeamGrid>>;
+        seamGridsRef.current = nextGrids;
+        setSeamGrids({ ...nextGrids });
+      }
+      panelsRef.current = nextPanels;
+      setPanels(nextPanels);
+      if (nextPanels.filter((p) => !isProtectedAppFramePanel(p)).length === 0) {
+        skipReturnOnCloseRef.current = true;
+        try {
+          if (popoutParamsRef.current) {
+            window.localStorage?.removeItem(`awe_popout_panel_${popoutParamsRef.current.panelId}`);
+          }
+        } catch {}
+        setTimeout(() => window.close(), 30);
+      }
+      return;
+    }
 
     const x = clientX || Math.max(100, Math.min(500, Math.random() * 300 + 100));
     const y = clientY || Math.max(80, Math.min(300, Math.random() * 200 + 80));
@@ -1814,6 +2295,14 @@ export function useWorkspaceState({
     [commitTabStack]
   );
 
+  crossCallbacksRef.current = {
+    detectContextualTabHotspot,
+    detectHoveredPanel,
+    collectFloatingRootRects,
+    commitTabStack,
+    commitSeamZoneDrop,
+  };
+
   const handleResizeSeamTrack = useCallback(
     (containerId: string, trackType: 'col' | 'row', seamIdx: number, deltaPx: number, totalAxisPx: number) => {
       const updated = engineRef.current?.resizeTrack?.(containerId, trackType, seamIdx, deltaPx, totalAxisPx);
@@ -1901,9 +2390,47 @@ export function useWorkspaceState({
   }, []);
 
   const handleGlobalWindowPointerUp = (e: PointerEvent | MouseEvent) => {
+    if (activeCaptureRef.current) {
+      try {
+        activeCaptureRef.current.el?.releasePointerCapture?.(activeCaptureRef.current.pointerId);
+      } catch {}
+      activeCaptureRef.current = null;
+    }
+    if (activeCrossIncomingRef.current) return;
+
     if (draggedPanel) {
       // If armed mode was just initiated within 150ms, ignore this pointer release (belongs to the tap that armed it)
       if (Date.now() - armTimestampRef.current < 150) {
+        return;
+      }
+
+      if (activeCrossOutgoingRef.current?.active) {
+        const out = activeCrossOutgoingRef.current;
+        activeCrossOutgoingRef.current = null;
+        if (activeTriggersCleanupRef.current) {
+          activeTriggersCleanupRef.current();
+          activeTriggersCleanupRef.current = null;
+        }
+        const screenX = 'screenX' in e ? e.screenX : 0;
+        const screenY = 'screenY' in e ? e.screenY : 0;
+        broadcastCrossWindow(getGlobalPopoutChannel(), {
+          type: 'CROSS_DOCK_DRAG_END',
+          panelId: out.panelId,
+          screenX,
+          screenY,
+          drop: true,
+          sourceWindowId: out.sourceWindowId,
+        });
+        if (activeCrossPendingAckRef.current) {
+          window.clearTimeout(activeCrossPendingAckRef.current.timer);
+        }
+        const timer = window.setTimeout(() => {
+          if (activeCrossPendingAckRef.current?.panelId === out.panelId) {
+            activeCrossPendingAckRef.current = null;
+            handleCancelDock('outside-no-target');
+          }
+        }, 180);
+        activeCrossPendingAckRef.current = { panelId: out.panelId, timer };
         return;
       }
 
@@ -2159,6 +2686,74 @@ export function useWorkspaceState({
     const rafId = window.requestAnimationFrame(refreshZones);
 
     const handleMove = (ev: PointerEvent) => {
+      if (activeCrossIncomingRef.current) return;
+
+      const isOutsideWindow =
+        ev.clientX < 0 ||
+        ev.clientX > window.innerWidth ||
+        ev.clientY < 0 ||
+        ev.clientY > window.innerHeight;
+
+      if (isOutsideWindow) {
+        const channel = getGlobalPopoutChannel();
+        if (!activeCrossOutgoingRef.current?.active) {
+          const basePanels = originLayoutSnapshotRef.current?.panels ?? panelsRef.current;
+          const cleanPanel = clonePanelSafe(originSnapshotRef.current ?? draggedPanel);
+          const children = collectSubtreePanels(draggedPanel.id, basePanels);
+          activeCrossOutgoingRef.current = {
+            panelId: draggedPanel.id,
+            active: true,
+            sourceWindowId: windowIdRef.current,
+            cleanPanel,
+            children,
+          };
+          broadcastCrossWindow(channel, {
+            type: 'CROSS_DOCK_DRAG_START',
+            panelId: cleanPanel.id,
+            panelType: cleanPanel.type,
+            panelTitle: cleanPanel.title,
+            screenX: ev.screenX,
+            screenY: ev.screenY,
+            sourceWindowId: windowIdRef.current,
+            panel: cleanPanel,
+            children,
+            state: cleanPanel.state,
+          });
+        }
+        setActiveSeamZone(null);
+        setComputedSeamZones([]);
+        setHoveredPanelTarget(null);
+        setContextualTabTarget(null);
+        setVisualizerDropResolution(null);
+        setPointerPos(null);
+        engineRef.current?.setActiveDropTarget?.(null);
+
+        const out = activeCrossOutgoingRef.current;
+        broadcastCrossWindow(channel, {
+          type: 'CROSS_DOCK_DRAG_MOVE',
+          panelId: draggedPanel.id,
+          screenX: ev.screenX,
+          screenY: ev.screenY,
+          sourceWindowId: windowIdRef.current,
+          panel: out.cleanPanel,
+          children: out.children,
+        });
+        return;
+      }
+
+      if (activeCrossOutgoingRef.current?.active) {
+        const out = activeCrossOutgoingRef.current;
+        activeCrossOutgoingRef.current = null;
+        broadcastCrossWindow(getGlobalPopoutChannel(), {
+          type: 'CROSS_DOCK_DRAG_END',
+          panelId: out.panelId,
+          screenX: ev.screenX,
+          screenY: ev.screenY,
+          drop: false,
+          sourceWindowId: out.sourceWindowId,
+        });
+      }
+
       if (dockDragModeRef.current === 'drag' && dragGhostMetaRef.current) {
         const meta = dragGhostMetaRef.current;
         const nextX = Math.max(12, Math.min(window.innerWidth - 100, Math.round(ev.clientX - meta.offsetX)));
@@ -2459,14 +3054,14 @@ export function useWorkspaceState({
   const handleToggleFullScreen = (id: string) => {
     const target = panelsRef.current.find((p) => p.id === id);
     if (isProtectedAppFramePanel(target)) return;
-    setPanels((prev) =>
-      prev.map((p) => {
-        if (p.id === id) {
-          return { ...p, isFullScreen: !p.isFullScreen };
-        }
-        return { ...p, isFullScreen: false };
-      })
-    );
+    const nextPanels = panelsRef.current.map((p) => {
+      if (p.id === id) {
+        return { ...p, isFullScreen: !p.isFullScreen };
+      }
+      return { ...p, isFullScreen: false };
+    });
+    panelsRef.current = nextPanels;
+    setPanels(nextPanels);
   };
 
   const handleToggleCollapse = (id: string, opts?: { deep?: boolean }) => {
@@ -2526,6 +3121,20 @@ export function useWorkspaceState({
     const nextPanels = panelsRef.current.map((p) => {
       if (p.id === id) {
         const merged: Panel = { ...p, ...updates };
+        if (updates.state && typeof document !== 'undefined') {
+          const el = document.querySelector<HTMLElement>(`[data-panel-id="${CSS.escape(id)}"]`);
+          if (el) {
+            const rect = el.getBoundingClientRect();
+            const nextState = { ...merged.state };
+            if (updates.state.fixedWidth === true && nextState.fixedWidthPx === undefined && rect.width > 0) {
+              nextState.fixedWidthPx = Math.round(rect.width);
+            }
+            if (updates.state.fixedHeight === true && nextState.fixedHeightPx === undefined && rect.height > 0) {
+              nextState.fixedHeightPx = Math.round(rect.height);
+            }
+            merged.state = nextState;
+          }
+        }
         // Invariant: Core and Group Window panels NEVER allow horizontal/row orientation by design.
         // They are strictly locked to vertical column flexbox layout pointing up.
         if (

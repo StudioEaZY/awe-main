@@ -74,6 +74,7 @@ export const DEFAULT_ICON_PACK: IconPack = {
     undock: AppWindow,
     dock: Anchor,
     fullscreen: Maximize,
+    unfullscreen: Minimize2,
     popout: ExternalLink,
     minimize: Minimize2,
     collapse: Minimize2,

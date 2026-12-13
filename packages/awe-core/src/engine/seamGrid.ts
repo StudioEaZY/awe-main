@@ -654,6 +654,28 @@ export function resolvePanelTrackSpec(
   const sizing = panel.state?.sizing as PanelSizingSpec | undefined;
   const variant = panel.variant ?? (panel.type === 'app-frame' ? 'app-frame' : 'standard');
 
+  // Explicit user-locked Fixed Width / Fixed Height takes precedence on docked tracks
+  if (variant !== 'app-frame') {
+    if (axis === 'col' && panel.state?.fixedWidth === true) {
+      const lockedW =
+        typeof panel.state.fixedWidthPx === 'number' && panel.state.fixedWidthPx > 0
+          ? Math.round(panel.state.fixedWidthPx)
+          : typeof sizing?.minWidth === 'number' && sizing.minWidth > 0
+            ? sizing.minWidth
+            : 260;
+      return { fixedPx: lockedW, minPx: lockedW, lockedIntrinsic: true };
+    }
+    if (axis === 'row' && panel.state?.fixedHeight === true) {
+      const lockedH =
+        typeof panel.state.fixedHeightPx === 'number' && panel.state.fixedHeightPx > 0
+          ? Math.round(panel.state.fixedHeightPx)
+          : typeof sizing?.minHeight === 'number' && sizing.minHeight > 0
+            ? sizing.minHeight
+            : 200;
+      return { fixedPx: lockedH, minPx: lockedH, lockedIntrinsic: true };
+    }
+  }
+
   if (variant === 'core' || variant === 'app-frame') {
     const rawMin = axis === 'col' ? sizing?.minWidth : sizing?.minHeight;
     const minPx = rawMin === null ? 0 : typeof rawMin === 'number' ? rawMin : defaultCoreMinPx;
@@ -751,10 +773,13 @@ export function syncSharedIntrinsicTracks(
   const next = cloneSeamGrid(grid);
   let dirty = false;
 
-  const isFlexPanelCell = (cell: MutableCell): boolean => {
+  const isFlexPanelCell = (cell: MutableCell, axis: 'col' | 'row'): boolean => {
     if (cell.kind !== 'panel' || !cell.panelId) return true;
     const child = panelsById.get(cell.panelId);
-    return !child || child.variant !== 'standard';
+    if (!child) return true;
+    if (axis === 'col' && child.state?.fixedWidth === true) return false;
+    if (axis === 'row' && child.state?.fixedHeight === true) return false;
+    return child.variant !== 'standard';
   };
 
   for (let c = 0; c < next.colTracks.length; c++) {
@@ -770,7 +795,7 @@ export function syncSharedIntrinsicTracks(
     // has ZERO flexible columns across its entire span [c0..c1) (e.g. Core docked above Standard in a Window).
     // A Core panel that merely straddles this column while owning other flex columns is NOT clamped.
     const trappedFlexOccupant = overlapping.some((cell) => {
-      if (!isFlexPanelCell(cell)) return false;
+      if (!isFlexPanelCell(cell, 'col')) return false;
       for (let k = cell.c0; k < cell.c1; k++) {
         if (next.colTracks[k]?.fixedPx === null) return false;
       }
@@ -796,13 +821,13 @@ export function syncSharedIntrinsicTracks(
       contained.length === 1 &&
       contained[0].kind === 'panel' &&
       contained[0].panelId &&
-      !overlapping.some((cell) => cell.id !== contained[0].id && isFlexPanelCell(cell) && cell.c1 - cell.c0 === 1)
+      !overlapping.some((cell) => cell.id !== contained[0].id && isFlexPanelCell(cell, 'col') && cell.c1 - cell.c0 === 1)
     ) {
       const child = panelsById.get(contained[0].panelId);
-      if (child?.variant === 'standard') {
+      if (child && (child.variant === 'standard' || child.state?.fixedWidth === true || colTrack.ownerPanelId === child.id)) {
         const spec = resolvePanelTrackSpec(child, 'col', defaultMinPx);
         const wouldTrapFlex = overlapping.some((cell) => {
-          if (cell.id === contained[0].id || !isFlexPanelCell(cell)) return false;
+          if (cell.id === contained[0].id || !isFlexPanelCell(cell, 'col')) return false;
           for (let k = cell.c0; k < cell.c1; k++) {
             if (k !== c && next.colTracks[k]?.fixedPx === null) return false;
           }
@@ -853,7 +878,7 @@ export function syncSharedIntrinsicTracks(
     if (overlapping.length === 0) continue;
 
     const trappedFlexOccupant = overlapping.some((cell) => {
-      if (!isFlexPanelCell(cell)) return false;
+      if (!isFlexPanelCell(cell, 'row')) return false;
       for (let k = cell.r0; k < cell.r1; k++) {
         if (next.rowTracks[k]?.fixedPx === null) return false;
       }
@@ -879,13 +904,13 @@ export function syncSharedIntrinsicTracks(
       contained.length === 1 &&
       contained[0].kind === 'panel' &&
       contained[0].panelId &&
-      !overlapping.some((cell) => cell.id !== contained[0].id && isFlexPanelCell(cell) && cell.r1 - cell.r0 === 1)
+      !overlapping.some((cell) => cell.id !== contained[0].id && isFlexPanelCell(cell, 'row') && cell.r1 - cell.r0 === 1)
     ) {
       const child = panelsById.get(contained[0].panelId);
-      if (child?.variant === 'standard') {
+      if (child && (child.variant === 'standard' || child.state?.fixedHeight === true || rowTrack.ownerPanelId === child.id)) {
         const spec = resolvePanelTrackSpec(child, 'row', defaultMinPx);
         const wouldTrapFlex = overlapping.some((cell) => {
-          if (cell.id === contained[0].id || !isFlexPanelCell(cell)) return false;
+          if (cell.id === contained[0].id || !isFlexPanelCell(cell, 'row')) return false;
           for (let k = cell.r0; k < cell.r1; k++) {
             if (k !== r && next.rowTracks[k]?.fixedPx === null) return false;
           }
@@ -1965,4 +1990,53 @@ export function expandSeamCell(grid: SeamGrid, panelId: string): SeamGrid {
   }
 
   return changed ? next : grid;
+}
+
+/**
+ * Non-destructive Fullscreen SeamGrid projection:
+ * Keeps AppFrame's Row-0 subheader, the fullscreen target panel (and its ancestors/window children),
+ * and any docked panel tagged `state.visibleInFocusMode === true` in their exact docked slots,
+ * while temporarily suppressing all other docked panels so the target fills all remaining space.
+ * The stored SeamGrid is NEVER mutated — exiting fullscreen restores every split 100% intact.
+ */
+export function projectFullscreenSeamGrid(
+  grid: SeamGrid,
+  panelsById: ReadonlyMap<string, CorePanelDescriptor>,
+  fullscreenPanelId: string
+): SeamGrid {
+  const keepIds = new Set<string>();
+
+  const addWithAncestors = (id: string) => {
+    let cur: string | undefined = id;
+    let guard = 0;
+    while (cur && guard++ < 32) {
+      keepIds.add(cur);
+      const p = panelsById.get(cur);
+      cur = p?.parentId;
+    }
+  };
+
+  addWithAncestors(fullscreenPanelId);
+  for (const p of panelsById.values()) {
+    if (p.state?.visibleInFocusMode === true) {
+      addWithAncestors(p.id);
+    }
+  }
+
+  // Only project if this grid actually contains the fullscreen panel or its ancestor
+  const hasTarget = grid.cells.some(
+    (c) => c.kind === 'panel' && c.panelId && keepIds.has(c.panelId)
+  );
+  if (!hasTarget) return grid;
+
+  let projected: SeamGrid = cloneSeamGrid(grid);
+  const toSuppress = grid.cells
+    .filter((c) => c.kind === 'panel' && c.panelId && !keepIds.has(c.panelId))
+    .map((c) => c.panelId!);
+
+  for (const panelId of toSuppress) {
+    projected = removePanelFromSeamGrid(projected, panelId);
+  }
+
+  return projected;
 }

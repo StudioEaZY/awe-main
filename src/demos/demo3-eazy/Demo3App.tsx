@@ -10,7 +10,7 @@ import { DemoAppContext } from '../../DemoAppContext';
 import { registerSharedPanels } from '../shared-registry';
 import PanelCreatorModal, { PanelOption } from '../shared-kit/labs/panel-creator/PanelCreatorModal';
 import { PluginManagerModal } from '../plugins';
-import { CommandDef } from '../../toolkit/CommandRegistry';
+import { CommandDef, globalCommandRegistry } from '../../toolkit/CommandRegistry';
 import { DEMO_PAYLOAD_OPTIONS } from '../demoPayloadOptions';
 import { usePanelContextMenu } from '../shared-kit/PanelContextMenu';
 import { createLocalStoragePersistenceAdapter } from '../shared-kit/persistence/LocalStoragePersistenceAdapter';
@@ -26,6 +26,8 @@ import {
   useWorkspaceHistory,
 } from '../shared-kit';
 import { getGlobalPopoutChannel, isProtectedAppFramePanel, Panel } from '../../toolkit';
+import { globalDynamicSignals } from '../../../packages/awe-core/src/registries/DynamicContentEngine';
+import { registerDemoDynamicProfiles } from './dynamicProfiles';
 
 // Modular SoC slices
 import { SYSTEM_LAYOUTS } from './constants';
@@ -67,7 +69,10 @@ function buildPopoutSystemLayouts(params: URLSearchParams): typeof SYSTEM_LAYOUT
     variant: savedPanel?.variant ?? variant,
     headerVariant: savedPanel?.headerVariant ?? headerVariant,
     floatingPos: undefined,
-    state: savedPanel?.state ?? {},
+    state: {
+      ...(savedPanel?.state ?? {}),
+      popoutWindowId: undefined,
+    },
   };
 
   return [
@@ -84,7 +89,12 @@ function buildPopoutSystemLayouts(params: URLSearchParams): typeof SYSTEM_LAYOUT
           title: rootPanel.title,
           type: 'app-frame',
           zone: 'center',
+          variant: 'app-frame',
           headerVariant: 'app-shell',
+          state: {
+            isPopoutRoot: true,
+            showMenuBar: false,
+          },
         },
         rootPanel,
         ...savedChildren,
@@ -127,6 +137,16 @@ export default function Demo3App() {
     isPopoutMode ? undefined : createLocalStoragePersistenceAdapter({ storagePrefix: 'awe_demo3_eazy' })
   ).current;
 
+  // Popout Close Behavior ('return' = auto-return panels to Main on X close; 'close' = truly close)
+  const [popoutCloseBehavior, setPopoutCloseBehavior] = useState<'return' | 'close'>(() => {
+    try {
+      const saved = typeof window !== 'undefined' ? window.localStorage?.getItem('awe_demo3_popout_close_behavior') : null;
+      return saved === 'close' ? 'close' : 'return';
+    } catch {
+      return 'return';
+    }
+  });
+
   // Call-site LayoutEngineAdapter selection (tree-shakeable SeamGrid vs ClassicIDE vs TabbedStack)
   const [engineKind, setEngineKind] = useState<'seam-grid' | 'classic-ide' | 'tabbed-stack'>('seam-grid');
   const pendingSeamProfileRef = useRef<string | null>(null);
@@ -145,8 +165,9 @@ export default function Demo3App() {
     return createSeamLayoutEngine({
       initialPanels: activeSystemLayouts[0].panels,
       profileId: pendingSeamProfileRef.current ?? undefined,
+      appFrameHasSubheader: !isPopoutMode,
     });
-  }, [engineKind, activeSystemLayouts]);
+  }, [engineKind, activeSystemLayouts, isPopoutMode]);
 
   // Workspace layout state engine (delegates entirely to injected LayoutEngineAdapter)
   const workspace = useWorkspaceState({
@@ -154,18 +175,22 @@ export default function Demo3App() {
     defaultActiveLayoutId: activeSystemLayouts[0].id,
     persistenceAdapter,
     layoutEngine,
+    popoutCloseBehavior,
+    popoutFloatingBehavior: 'route-to-main',
     onLog: log,
   });
 
   const workspaceRef = useRef(workspace);
   workspaceRef.current = workspace;
 
-  // Modal visibility states
+  // Modal & contextual help states
   const [showPanelCreator, setShowPanelCreator] = useState(false);
   const [showPluginManager, setShowPluginManager] = useState(false);
+  const [contextualHelp, setContextualHelp] = useState<{ title: string; body: string } | null>(null);
 
   React.useEffect(() => {
     registerDefaultVisualizers();
+    const disposeDynamicProfiles = registerDemoDynamicProfiles();
     const disposeModules = loadAweModules(import.meta.glob('./awe-modules/**/*.{ts,tsx}', { eager: true }));
     const handleOpenPluginManager = () => setShowPluginManager(true);
     const handleEngineSwitch = (ev: Event) => {
@@ -206,13 +231,68 @@ export default function Demo3App() {
     window.addEventListener('awe:open-plugin-manager', handleOpenPluginManager);
     window.addEventListener('awe:layout-engine-switch', handleEngineSwitch);
     window.addEventListener('awe:layout-engine-query', handleEngineQuery);
+
+    const togglePopoutCloseCmd = 'demo.popout.toggle-close-behavior';
+    globalCommandRegistry.register({
+      id: togglePopoutCloseCmd,
+      name: 'Popout Close Behavior: Return to Main / Truly Close',
+      information: 'Toggles whether closing an independent popout window returns its panels to Main or truly closes them.',
+      plugin: 'Demo3',
+      section: 'Window',
+      type: 'Command',
+      icon: 'popout',
+      handler: () => {
+        setPopoutCloseBehavior((prev) => {
+          const next = prev === 'return' ? 'close' : 'return';
+          try {
+            window.localStorage?.setItem('awe_demo3_popout_close_behavior', next);
+          } catch {}
+          log(`Popout Close Behavior: ${next === 'return' ? 'Return to Main' : 'Truly Close'}`, 'info');
+          return next;
+        });
+      },
+    });
+
     return () => {
       disposeModules?.();
+      disposeDynamicProfiles();
+      globalCommandRegistry.unregister(togglePopoutCloseCmd);
       window.removeEventListener('awe:open-plugin-manager', handleOpenPluginManager);
       window.removeEventListener('awe:layout-engine-switch', handleEngineSwitch);
       window.removeEventListener('awe:layout-engine-query', handleEngineQuery);
     };
   }, []);
+
+  // Sync modifier keys & active selection type into DynamicSignalStore
+  React.useEffect(() => {
+    const syncModifiers = (e: KeyboardEvent) => {
+      globalDynamicSignals.setSignals({
+        'modifier.ctrl': e.ctrlKey || e.metaKey,
+        'modifier.shift': e.shiftKey,
+        'modifier.alt': e.altKey,
+      });
+    };
+    const clearModifiers = () => {
+      globalDynamicSignals.setSignals({
+        'modifier.ctrl': false,
+        'modifier.shift': false,
+        'modifier.alt': false,
+      });
+    };
+    window.addEventListener('keydown', syncModifiers);
+    window.addEventListener('keyup', syncModifiers);
+    window.addEventListener('blur', clearModifiers);
+    return () => {
+      window.removeEventListener('keydown', syncModifiers);
+      window.removeEventListener('keyup', syncModifiers);
+      window.removeEventListener('blur', clearModifiers);
+    };
+  }, []);
+
+  React.useEffect(() => {
+    const sel = elements.find((el) => el.id === selectedId);
+    globalDynamicSignals.setSignal('selectionType', sel?.type ?? null);
+  }, [elements, selectedId]);
 
   const handleOpenRegistryManager = useCallback(() => {
     const existing = workspace.panels.find((p) => p.type === 'registry-manager');
@@ -244,6 +324,20 @@ export default function Demo3App() {
       onOpenRegistry: handleOpenRegistryManager,
       onOpenRegistryManager: handleOpenRegistryManager,
       onResetLayout: () => workspaceRef.current.handleResetLayouts(),
+      onHelp: (targetPanel) => {
+        const activeToolName = globalDynamicSignals.getSignal<string>('activeToolName');
+        const activeTool = globalDynamicSignals.getSignal<string>('activeTool');
+        const topic =
+          targetPanel.type === 'toolbar' && activeToolName
+            ? `Tool Reference: ${activeToolName} (${activeTool})`
+            : `Panel Reference: ${targetPanel.title}`;
+        const body =
+          targetPanel.type === 'toolbar' && activeToolName
+            ? `Showing contextual help for active tool "${activeToolName}". Right-click grouped tools (small corner triangle) for sub-tools, or bind a Dynamic Companion panel to view live tool options.`
+            : `Panel "${targetPanel.title}" (${targetPanel.variant || 'standard'} role). Drag the grip handle to dock into any seam, right-click for presets/locks, or toggle Full-Screen inside AppFrame.`;
+        setContextualHelp({ title: topic, body });
+        log(`Opened contextual help -> ${topic}`, 'info');
+      },
       onLog: log,
     },
     { devMode: Boolean((import.meta as any).env?.DEV) }
@@ -338,61 +432,6 @@ export default function Demo3App() {
     handleOpenPanelCreator,
   ]);
 
-  const handleDockPopoutBackToMain = useCallback(() => {
-    if (!isPopoutMode || typeof window === 'undefined') return;
-    const channel = getGlobalPopoutChannel();
-    const live = workspaceRef.current.panels.filter((p) => !isProtectedAppFramePanel(p));
-    const rootPanel = live.find((p) => p.id === popoutPanelId) ?? live[0];
-    if (rootPanel) {
-      const children = live
-        .filter((p) => p.id !== rootPanel.id)
-        .map((p) =>
-          p.parentId === POPOUT_APP_ROOT_ID
-            ? {
-                ...p,
-                parentId: undefined,
-                zone: 'floating' as const,
-                floatingPos: p.floatingPos ?? { x: 180, y: 140, width: 360, height: 280, zIndex: 650 },
-              }
-            : p
-        );
-      const restoredRoot: Panel = {
-        ...rootPanel,
-        parentId: undefined,
-        zone: 'floating',
-        floatingPos: rootPanel.floatingPos ?? {
-          x: 160,
-          y: 120,
-          width: window.innerWidth,
-          height: window.innerHeight,
-          zIndex: 650,
-        },
-      };
-      const payload = {
-        type: 'RETURN_PANEL' as const,
-        panelId: restoredRoot.id,
-        panelType: restoredRoot.type,
-        panelTitle: restoredRoot.title,
-        targetZone: 'floating' as const,
-        width: window.innerWidth,
-        height: window.innerHeight,
-        state: restoredRoot.state,
-        panel: restoredRoot,
-        children,
-      };
-      channel.publish(payload);
-      if (window.opener) {
-        try {
-          window.opener.postMessage(payload, '*');
-        } catch {}
-      }
-    }
-    try {
-      window.localStorage?.removeItem(`awe_popout_panel_${popoutPanelId}`);
-    } catch {}
-    setTimeout(() => window.close(), 120);
-  }, [isPopoutMode, popoutPanelId]);
-
   React.useEffect(() => {
     if (!isPopoutMode) return;
     registerSharedPanels();
@@ -402,31 +441,13 @@ export default function Demo3App() {
         window.close();
       }
     });
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'r') {
-        e.preventDefault();
-        handleDockPopoutBackToMain();
-      }
-    };
-    window.addEventListener('keydown', onKey);
     return () => {
       unsub();
-      window.removeEventListener('keydown', onKey);
     };
-  }, [isPopoutMode, popoutPanelId, handleDockPopoutBackToMain]);
+  }, [isPopoutMode, popoutPanelId]);
 
   return (
     <DemoAppContext.Provider value={demoContextValue}>
-      {isPopoutMode && (
-        <button
-          type="button"
-          onClick={handleDockPopoutBackToMain}
-          title="Dock Back to Main Window (Ctrl+Shift+R)"
-          className="fixed top-1.5 right-3 z-[1050] px-2.5 py-0.5 text-[11px] font-medium rounded border border-sky-500/40 bg-sky-600/20 hover:bg-sky-600/40 text-sky-200 transition-colors cursor-pointer"
-        >
-          Dock Back to Main
-        </button>
-      )}
       <WorkspaceHistoryProvider adapter={history.adapter}>
         <WorkspaceLayout
         zoningMode="eazy"
@@ -501,6 +522,22 @@ export default function Demo3App() {
           isOpen={showPluginManager}
           onClose={() => setShowPluginManager(false)}
         />
+      )}
+
+      {contextualHelp && (
+        <div className="fixed bottom-4 right-4 z-[9200] max-w-sm rounded-lg border border-sky-500/40 bg-neutral-900/95 text-neutral-100 shadow-2xl p-3.5 text-xs">
+          <div className="flex items-center justify-between gap-2 mb-1.5">
+            <span className="font-semibold text-sky-400">{contextualHelp.title}</span>
+            <button
+              type="button"
+              onClick={() => setContextualHelp(null)}
+              className="px-1.5 py-0.5 rounded bg-neutral-800 hover:bg-neutral-700 text-neutral-300 cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
+          <p className="text-neutral-300 leading-relaxed">{contextualHelp.body}</p>
+        </div>
       )}
     </DemoAppContext.Provider>
   );

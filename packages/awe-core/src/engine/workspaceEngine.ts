@@ -95,11 +95,12 @@ export function reconcileSeamGrids(
     const panel = panels[i];
     const variant = resolvePanelVariant(panel);
     const isAppFrame = variant === 'app-frame';
+    const isPopoutRoot = Boolean(panel.state?.isPopoutRoot);
     const isCluster = Boolean(panel.state?.isSeamCluster);
     const dockedChildren = childrenByParent.get(panel.id) ?? [];
     const validChildIds = new Set(dockedChildren.map((c) => c.id));
 
-    const hasSubheaderRow = isCluster
+    const hasSubheaderRow = isCluster || isPopoutRoot
       ? false
       : isAppFrame
         ? (options.appFrameHasSubheader ?? true)
@@ -110,15 +111,15 @@ export function reconcileSeamGrids(
     if (!baseGrid) {
       nextGrids[panel.id] = hydrateSeamGridFromPanels(variant, dockedChildren, {
         hasSubheaderRow,
-        hideOriginalContent: isAppFrame || variant === 'window' || isCluster || Boolean(panel.state?.hideOriginalOnGroup),
+        hideOriginalContent: isAppFrame || isPopoutRoot || variant === 'window' || isCluster || Boolean(panel.state?.hideOriginalOnGroup),
       });
       continue;
     }
 
     let updated: SeamGrid = baseGrid;
 
-    // Live OS adaptivity on app-frame subheader row
-    if (isAppFrame && options.appFrameHasSubheader !== undefined) {
+    // Live OS adaptivity on main app-frame subheader row (chromeless popout roots stay without subheader)
+    if (isAppFrame && !isPopoutRoot && options.appFrameHasSubheader !== undefined) {
       updated = setSeamGridSubheaderVisibility(updated, options.appFrameHasSubheader, DEFAULT_SUBHEADER_PX);
     }
 
@@ -178,7 +179,7 @@ export function reconcileSeamGrids(
     }
 
     // 3. Strip any stale self-body cells if container has hideOriginalContent and real docked panels
-    if (isAppFrame || variant === 'window' || isCluster || Boolean(panel.state?.hideOriginalOnGroup)) {
+    if (isAppFrame || isPopoutRoot || variant === 'window' || isCluster || Boolean(panel.state?.hideOriginalOnGroup)) {
       updated = stripSelfBodyIfPopulated(updated, DEFAULT_SUBHEADER_PX);
     }
 
@@ -187,7 +188,22 @@ export function reconcileSeamGrids(
     for (let j = 0; j < dockedChildren.length; j++) {
       childMap.set(dockedChildren[j].id, dockedChildren[j]);
     }
-    nextGrids[panel.id] = syncSharedIntrinsicTracks(updated, childMap, DEFAULT_MIN_TRACK_PX);
+    const synced = syncSharedIntrinsicTracks(updated, childMap, DEFAULT_MIN_TRACK_PX);
+    if (isPopoutRoot && (synced.colTracks.length === 1 || synced.rowTracks.length === 1)) {
+      const solo = cloneSeamGrid(synced);
+      let patched = false;
+      if (solo.colTracks.length === 1 && solo.colTracks[0].fixedPx !== null) {
+        solo.colTracks[0] = { ...solo.colTracks[0], fixedPx: null, weight: 1, lockedIntrinsic: false };
+        patched = true;
+      }
+      if (solo.rowTracks.length === 1 && solo.rowTracks[0].fixedPx !== null) {
+        solo.rowTracks[0] = { ...solo.rowTracks[0], fixedPx: null, weight: 1, lockedIntrinsic: false };
+        patched = true;
+      }
+      nextGrids[panel.id] = patched ? solo : synced;
+    } else {
+      nextGrids[panel.id] = synced;
+    }
   }
 
   return nextGrids;
@@ -627,7 +643,11 @@ export class WorkspaceEngine {
       nextGrids[hostPanel.id] ??
       createDefaultSeamGrid(hostVariant, {
         hasSubheaderRow:
-          hostVariant === 'app-frame' ? this.appFrameHasSubheader : hostVariant === 'core',
+          hostPanel.state?.isPopoutRoot
+            ? false
+            : hostVariant === 'app-frame'
+              ? this.appFrameHasSubheader
+              : hostVariant === 'core',
       });
 
     // Empty AppFrame / Group Window placeholder replacement: when AppFrame or an empty `window`

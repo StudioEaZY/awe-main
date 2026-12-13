@@ -102,7 +102,7 @@ export interface AppFrameProps {
    * - 'embedded': Framed card chrome for browser-embedded demos.
    * - 'auto' (default): Resolves to 'custom' when HostWindowBridge provides window controls, else 'embedded'.
    */
-  readonly windowChrome?: 'auto' | 'custom' | 'native' | 'embedded';
+  readonly windowChrome?: 'auto' | 'custom' | 'native' | 'embedded' | 'none';
 }
 
 export function AppFrame(props: AppFrameProps = {}) {
@@ -143,6 +143,8 @@ export function AppFrame(props: AppFrameProps = {}) {
   const dockedChildren = childPanels.filter(p => p.zone !== 'floating');
 
   if (!currentPanel) return null;
+
+  const isPopoutRoot = Boolean(currentPanel.state?.isPopoutRoot) || props.windowChrome === 'none';
 
   const handleAddPanels = () => {
     if (props.onOpenPanelCreator) {
@@ -195,9 +197,10 @@ export function AppFrame(props: AppFrameProps = {}) {
 
   const showActions = props.showMenuBarActions ?? (resolvedMenuItems.length > 0 && !props.menuBarActionSlot);
   
-  const shouldRenderMenuBar = 
-    !isGlobalMenu && 
-    !isPlatformMenuHidden && 
+  const shouldRenderMenuBar =
+    !isPopoutRoot &&
+    !isGlobalMenu &&
+    !isPlatformMenuHidden &&
     (props.showMenuBar === true || (!isMenuBarSuppressed && (resolvedMenuItems.length > 0 || Boolean(props.menuBarSlot) || Boolean(props.menuBarActionSlot) || showActions)));
 
   // Synchronize OS-adaptive AppFrame subheader row inside SeamGrid (5 zones on Win/Linux, 4 zones on macOS/hidden)
@@ -299,8 +302,8 @@ export function AppFrame(props: AppFrameProps = {}) {
       : hasNativeControls
         ? 'custom'
         : 'embedded';
-  const isNativeChrome = resolvedWindowChrome === 'native';
-  const isCustomShell = resolvedWindowChrome === 'custom';
+  const isNativeChrome = resolvedWindowChrome === 'native' || isPopoutRoot;
+  const isCustomShell = resolvedWindowChrome === 'custom' || isPopoutRoot;
 
   return (
     <div

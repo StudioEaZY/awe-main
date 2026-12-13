@@ -14,6 +14,12 @@ import {
   EventHandler,
 } from './engine/types';
 
+import type {
+  PopoutCloseBehavior,
+  FloatingMode,
+  PopoutFloatingBehavior,
+} from '../../packages/awe-core/src/types';
+
 export type {
   ZoneType,
   PanelVariant,
@@ -26,6 +32,9 @@ export type {
   PanelShapeSpec,
   PanelCollapseSpec,
   CorePanelBlueprint,
+  PopoutCloseBehavior,
+  FloatingMode,
+  PopoutFloatingBehavior,
 };
 
 export interface PanelDescriptor extends CorePanelDescriptor {

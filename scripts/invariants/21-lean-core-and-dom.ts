@@ -11,7 +11,15 @@ import {
   computeRadialDistribution,
   Panel,
   resizeSeamTrackWithCascade,
+  resolvePanelTrackSpec,
+  syncSharedIntrinsicTracks,
+  projectFullscreenSeamGrid,
   SeamGrid,
+  DynamicSignalStore,
+  evaluateDynamicProfile,
+  createToolCompanionProfile,
+  createModifierBarProfile,
+  createSelectionContextProfile,
 } from '@awe/core';
 import { PanelBodyPool } from '@awe/dom';
 
@@ -382,6 +390,355 @@ export async function runLeanCoreAndDomSuite() {
     assert(css.includes('@layer awe'), 'awe.css must wrap rules in @layer awe');
     assert(css.includes('--awe-bg-panel') && css.includes('--awe-accent'), 'awe.css must define public --awe-* tokens');
     assert(typeof PanelBodyPool === 'function', '@awe/dom exports PanelBodyPool');
+  });
+
+  it('projectFullscreenSeamGrid preserves AppFrame subheader and visibleInFocusMode panels without mutating source grid', () => {
+    const panels = new Map<string, Panel>([
+      ['dock-left', { id: 'dock-left', title: 'Pinned', type: 'tools', zone: 'left', variant: 'standard', state: { visibleInFocusMode: true } }],
+      ['dock-center', { id: 'dock-center', title: 'Target', type: 'canvas', zone: 'center', variant: 'core' }],
+      ['dock-right', { id: 'dock-right', title: 'Hidden', type: 'inspector', zone: 'right', variant: 'standard' }],
+      ['win-group', { id: 'win-group', title: 'Window', type: 'group', zone: 'right', variant: 'window' }],
+      ['win-child', { id: 'win-child', parentId: 'win-group', title: 'Child', type: 'layers', zone: 'center', variant: 'core' }],
+    ]);
+
+    const sourceGrid: SeamGrid = {
+      colTracks: [
+        { id: 'c-l', weight: 0, fixedPx: 64, minPx: 64 },
+        { id: 'c-c', weight: 2, fixedPx: null, minPx: 80 },
+        { id: 'c-r', weight: 0, fixedPx: 280, minPx: 200 },
+        { id: 'c-w', weight: 1, fixedPx: null, minPx: 80 },
+      ],
+      rowTracks: [
+        { id: 'r-sub', weight: 0, fixedPx: 32 },
+        { id: 'r-main', weight: 1, fixedPx: null, minPx: 80 },
+      ],
+      cells: [
+        { id: 'cell-sub', kind: 'subheader', c0: 0, c1: 4, r0: 0, r1: 1 },
+        { id: 'cell-l', kind: 'panel', panelId: 'dock-left', c0: 0, c1: 1, r0: 1, r1: 2 },
+        { id: 'cell-c', kind: 'panel', panelId: 'dock-center', c0: 1, c1: 2, r0: 1, r1: 2 },
+        { id: 'cell-r', kind: 'panel', panelId: 'dock-right', c0: 2, c1: 3, r0: 1, r1: 2 },
+        { id: 'cell-w', kind: 'panel', panelId: 'win-group', c0: 3, c1: 4, r0: 1, r1: 2 },
+      ],
+    };
+
+    const projected = projectFullscreenSeamGrid(sourceGrid, panels, 'dock-center');
+    assert(sourceGrid.cells.length === 5, 'Source SeamGrid stays unmutated');
+    assert(projected.cells.some((c) => c.kind === 'subheader'), 'AppFrame subheader cell remains preserved');
+    const projectedPanelIds = projected.cells.filter((c) => c.kind === 'panel').map((c) => c.panelId);
+    assert(projectedPanelIds.length === 2, 'Only visibleInFocusMode pinned left panel and target center remain');
+    assert(projectedPanelIds.includes('dock-left') && projectedPanelIds.includes('dock-center'), 'Pinned visibleInFocusMode panel and target remain docked');
+    assert(!projectedPanelIds.includes('dock-right') && !projectedPanelIds.includes('win-group'), 'Non-pinned panels are suppressed');
+
+    const winProjected = projectFullscreenSeamGrid(sourceGrid, panels, 'win-group');
+    const winPanelIds = winProjected.cells.filter((c) => c.kind === 'panel').map((c) => c.panelId);
+    assert(winPanelIds.includes('win-group') && winPanelIds.includes('dock-left'), 'Group Window panel stays expanded alongside pinned panels');
+  });
+
+  it('fixedWidth and fixedHeight lock SeamGrid intrinsic tracks per axis and release cleanly', () => {
+    const fixedWPanel: Panel = {
+      id: 'fixed-w',
+      title: 'Fixed Tools',
+      type: 'tools',
+      zone: 'left',
+      variant: 'standard',
+      state: { fixedWidth: true, fixedWidthPx: 220, fixedHeight: false },
+    };
+    const colSpec = resolvePanelTrackSpec(fixedWPanel, 'col');
+    assert(colSpec.lockedIntrinsic === true && colSpec.fixedPx === 220, 'fixedWidth locks column track at 220px');
+
+    const grid: SeamGrid = {
+      colTracks: [
+        { id: 'c1', weight: 1, fixedPx: null, minPx: 0 },
+        { id: 'c2', weight: 2, fixedPx: null, minPx: 80 },
+      ],
+      rowTracks: [
+        { id: 'r1', weight: 1, fixedPx: null, minPx: 80 },
+      ],
+      cells: [
+        { id: 'cell-1', kind: 'panel', panelId: 'fixed-w', c0: 0, c1: 1, r0: 0, r1: 1 },
+        { id: 'cell-2', kind: 'panel', panelId: 'core-1', c0: 1, c1: 2, r0: 0, r1: 1 },
+      ],
+    };
+    const panelMap = new Map<string, Panel>([
+      ['fixed-w', fixedWPanel],
+      ['core-1', { id: 'core-1', title: 'Core', type: 'canvas', zone: 'center', variant: 'core' }],
+    ]);
+    const lockedGrid = syncSharedIntrinsicTracks(grid, panelMap);
+    assert(lockedGrid.colTracks[0].lockedIntrinsic === true && lockedGrid.colTracks[0].fixedPx === 220, 'syncSharedIntrinsicTracks locks fixedWidth track');
+
+    fixedWPanel.state = { fixedWidth: false, fixedHeight: false };
+    const unlockedGrid = syncSharedIntrinsicTracks(lockedGrid, panelMap);
+    assert(!unlockedGrid.colTracks[0].lockedIntrinsic && unlockedGrid.colTracks[0].fixedPx === null, 'Turning fixedWidth off unlocks track back to flex');
+  });
+
+  it('DynamicSignalStore + evaluateDynamicProfile resolves unlimited conditional branches and empty fallback cleanly', () => {
+    const signals = new DynamicSignalStore();
+    signals.setSignal('activeTool', 'move');
+
+    const companionProfile = createToolCompanionProfile({
+      id: 'test.companion',
+      label: 'Test Companion',
+      tools: {
+        select: { payloadKey: 'select-subtools', label: 'Select Subtools' },
+        brush: { payloadKey: 'brush-subtools', label: 'Brush Subtools' },
+      },
+    });
+
+    assert(evaluateDynamicProfile(companionProfile, signals.getSignals()).payload === null, 'Returns null fallback when activeTool is not matched');
+
+    signals.setSignal('activeTool', 'select');
+    const selectMatch = evaluateDynamicProfile(companionProfile, signals.getSignals());
+    assert(selectMatch.payload?.payloadKey === 'select-subtools', 'Matches select branch');
+
+    signals.setSignal('activeTool', 'brush');
+    const brushMatch = evaluateDynamicProfile(companionProfile, signals.getSignals());
+    assert(brushMatch.payload?.payloadKey === 'brush-subtools', 'Matches brush branch dynamically');
+
+    const modProfile = createModifierBarProfile({
+      id: 'test.modbar',
+      label: 'Modifier Bar',
+      base: { payloadKey: 'align-base', label: 'Base Align' },
+      modifiers: [
+        {
+          id: 'ctrl-shift',
+          when: [
+            { signal: 'modifier.ctrl', equals: true },
+            { signal: 'modifier.shift', equals: true },
+          ],
+          payload: { payloadKey: 'precision-align', label: 'Precision Align' },
+        },
+        {
+          id: 'ctrl',
+          when: { signal: 'modifier.ctrl', equals: true },
+          payload: { payloadKey: 'align-plus', label: 'Extended Align' },
+        },
+      ],
+    });
+    assert(evaluateDynamicProfile(modProfile, signals.getSignals()).payload?.payloadKey === 'align-base', 'Falls back to default payload when no modifiers pressed');
+    signals.setSignal('modifier.ctrl', true);
+    assert(evaluateDynamicProfile(modProfile, signals.getSignals()).payload?.payloadKey === 'align-plus', 'Switches when Ctrl modifier becomes active');
+    signals.setSignal('modifier.shift', true);
+    assert(evaluateDynamicProfile(modProfile, signals.getSignals()).payload?.payloadKey === 'precision-align', 'Matches first highest-priority Ctrl+Shift branch');
+
+    const selProfile = createSelectionContextProfile({
+      id: 'test.sel',
+      label: 'Selection Context',
+      types: {
+        vector: { payloadKey: 'vector-ops', label: 'Vector Operations' },
+      },
+    });
+    signals.setSignal('selectionType', 'vector');
+    assert(evaluateDynamicProfile(selProfile, signals.getSignals()).payload?.payloadKey === 'vector-ops', 'Matches selectionType context');
+  });
+
+  await it('Hybrid popout routes to live InMemoryPopoutHandler when available and restores cleanly', async () => {
+    const prevBridge = globalPlatformRegistry.getHostBridge();
+    try {
+      globalPlatformRegistry.setHostBridge({ kind: 'web', dragMode: 'attribute' });
+      const initialPanels: Panel[] = [
+        { id: 'app-root', title: 'App', type: 'app-frame', zone: 'center', variant: 'app-frame' },
+        { id: 'p-live', parentId: 'app-root', title: 'Live Panel', type: 'notes', zone: 'left', variant: 'standard' },
+      ];
+      const ctrl = new WorkspaceController({ initialPanels, history: false });
+      const openedIds: string[] = [];
+      let closedId: string | null = null;
+
+      ctrl.setInMemoryPopoutHandler({
+        openPopout: async (panel) => {
+          openedIds.push(panel.id);
+          return true;
+        },
+        closePopout: (panelId) => {
+          closedId = panelId;
+        },
+      });
+
+      const ok = await ctrl.popoutPanel('p-live');
+      assert(ok === true && openedIds[0] === 'p-live', 'Browser popout invokes live InMemoryPopoutHandler first');
+      assert(
+        ctrl.getState().panels.find((p) => p.id === 'p-live')?.state?.popoutWindowId === 'awe-popout-p-live',
+        'Panel stays in shared controller with popoutWindowId marker'
+      );
+
+      ctrl.returnInMemoryPopoutPanel('p-live');
+      assert(
+        closedId === 'awe-popout-p-live' && !ctrl.getState().panels.find((p) => p.id === 'p-live')?.state?.popoutWindowId,
+        'returnInMemoryPopoutPanel clears popoutWindowId, removes popout root, and notifies closePopout handler'
+      );
+      ctrl.destroy();
+    } finally {
+      globalPlatformRegistry.setHostBridge(prevBridge);
+    }
+  });
+
+  await it('Popout root creates chromeless SeamGrid, docks Main <-> Popout, and auto-prunes when emptied', async () => {
+    const prevBridge = globalPlatformRegistry.getHostBridge();
+    try {
+      globalPlatformRegistry.setHostBridge({ kind: 'web', dragMode: 'attribute' });
+      const initialPanels: Panel[] = [
+        { id: 'app-root', title: 'App', type: 'app-frame', zone: 'center', variant: 'app-frame' },
+        { id: 'p-main', parentId: 'app-root', title: 'Main Panel', type: 'notes', zone: 'left', variant: 'standard' },
+        { id: 'p-canvas', parentId: 'app-root', title: 'Canvas', type: 'canvas', zone: 'center', variant: 'core' },
+      ];
+      const ctrl = new WorkspaceController({ initialPanels, history: false });
+      const closedRoots: string[] = [];
+      ctrl.setInMemoryPopoutHandler({
+        openPopout: async () => true,
+        closePopout: (rootId) => {
+          closedRoots.push(rootId);
+        },
+      });
+
+      const ok = await ctrl.popoutPanel('p-canvas');
+      assert(ok === true, 'popoutPanel creates chromeless popout root');
+
+      const st = ctrl.getState();
+      const popRoot = st.panels.find((p) => p.id === 'awe-popout-p-canvas');
+      assert(popRoot?.state?.isPopoutRoot === true, 'Popout creates root panel with isPopoutRoot: true');
+      const popGrid = st.seamGrids['awe-popout-p-canvas'];
+      assert(popGrid && !popGrid.cells.some((c) => c.kind === 'subheader'), 'Popout root SeamGrid has no subheader row');
+      assert(popGrid.cells.some((c) => c.kind === 'panel' && c.panelId === 'p-canvas'), 'Popped panel docks in popout root SeamGrid');
+
+      // Drag Main Panel onto Popout Root SeamGrid left seam (x=10, y=200 inside 500x400)
+      ctrl.startDockDrag('p-main');
+      ctrl.updateDockDragPointer(
+        10,
+        200,
+        (id) =>
+          id === 'awe-popout-p-canvas' || id === 'p-canvas'
+            ? { x: 0, y: 0, width: 500, height: 400 }
+            : null,
+        'awe-popout-p-canvas'
+      );
+      assert(ctrl.getState().activeSeamZone !== null, 'Popout SeamGrid left seam highlights on hover');
+      const dockedIntoPopout = ctrl.commitDockDrag(10, 200);
+      assert(dockedIntoPopout === true, 'Main panel docks directly into Popout root SeamGrid');
+      const afterDock = ctrl.getState();
+      assert(
+        afterDock.panels.find((p) => p.id === 'p-main')?.state?.popoutWindowId === 'awe-popout-p-canvas',
+        'p-main adopts popout ownership marker after docking into popout'
+      );
+      assert(
+        afterDock.panels.find((p) => p.id === 'p-main')?.parentId === 'awe-popout-p-canvas' ||
+          afterDock.seamGrids['awe-popout-p-canvas']?.cells.filter((c) => c.kind === 'panel').length === 2,
+        'Popout SeamGrid hosts both docked panels'
+      );
+
+      // Drag both panels back out to Main left/bottom seam -> empty popout root auto-prunes and closes
+      ctrl.startDockDrag('p-main');
+      ctrl.updateDockDragPointer(
+        10,
+        200,
+        (id) => (id === 'app-root' ? { x: 0, y: 0, width: 1000, height: 700 } : null),
+        'app-root'
+      );
+      assert(ctrl.getState().activeSeamZone !== null, 'Main SeamGrid seam highlights when dragging out of popout');
+      assert(ctrl.commitDockDrag(10, 200) === true, 'p-main docks back to Main');
+      assert(ctrl.getState().panels.some((p) => p.id === 'awe-popout-p-canvas'), 'Popout stays open while p-canvas remains');
+
+      ctrl.startDockDrag('p-canvas');
+      ctrl.updateDockDragPointer(
+        10,
+        200,
+        (id) => (id === 'app-root' || id === 'p-main' ? { x: 0, y: 0, width: 1000, height: 700 } : null),
+        'app-root'
+      );
+      assert(ctrl.getState().activeSeamZone !== null, 'Main SeamGrid highlights for final popout panel');
+      assert(ctrl.commitDockDrag(10, 200) === true, 'p-canvas docks back to Main');
+      assert(!ctrl.getState().panels.some((p) => p.id === 'awe-popout-p-canvas'), 'Empty popout root is auto-pruned');
+      assert(closedRoots.includes('awe-popout-p-canvas'), 'closePopout callback fires automatically once popout is emptied');
+      ctrl.destroy();
+    } finally {
+      globalPlatformRegistry.setHostBridge(prevBridge);
+    }
+  });
+
+  await it('popoutCloseBehavior supports both auto-return and truly-close (undoable)', async () => {
+    const prevBridge = globalPlatformRegistry.getHostBridge();
+    try {
+      globalPlatformRegistry.setHostBridge({ kind: 'web', dragMode: 'attribute' });
+      const initialPanels: Panel[] = [
+        { id: 'app-root', title: 'App', type: 'app-frame', zone: 'center', variant: 'app-frame' },
+        { id: 'p-a', parentId: 'app-root', title: 'Panel A', type: 'notes', zone: 'center', variant: 'core' },
+      ];
+
+      // 1. Default 'return' mode brings panels back on OS close
+      const ctrlReturn = new WorkspaceController({ initialPanels, popoutCloseBehavior: 'return', history: false });
+      ctrlReturn.setInMemoryPopoutHandler({ openPopout: async () => true });
+      await ctrlReturn.popoutPanel('p-a');
+      ctrlReturn.handlePopoutWindowClosed('awe-popout-p-a');
+      const returned = ctrlReturn.getState().panels.find((p) => p.id === 'p-a');
+      assert(returned !== undefined && returned.zone === 'floating' && !returned.state?.popoutWindowId, 'return mode restores panel cleanly to Main');
+      assert(!ctrlReturn.getState().panels.some((p) => p.id === 'awe-popout-p-a'), 'return mode removes popout root');
+      ctrlReturn.destroy();
+
+      // 2. 'close' mode permanently closes panels (and can be undone via Ctrl+Z)
+      const ctrlClose = new WorkspaceController({ initialPanels, popoutCloseBehavior: 'close', history: true });
+      ctrlClose.setInMemoryPopoutHandler({ openPopout: async () => true });
+      await ctrlClose.popoutPanel('p-a');
+      ctrlClose.handlePopoutWindowClosed('awe-popout-p-a');
+      assert(!ctrlClose.getState().panels.some((p) => p.id === 'p-a'), 'close mode removes popped panel completely');
+      assert(ctrlClose.getState().canUndo === true, 'close mode records undoable history entry');
+      ctrlClose.destroy();
+    } finally {
+      globalPlatformRegistry.setHostBridge(prevBridge);
+    }
+  });
+
+  await it('floatingMode native-window avoids fake CSS floating on Tauri unless allowInWindowFloat is set', async () => {
+    const prevBridge = globalPlatformRegistry.getHostBridge();
+    try {
+      globalPlatformRegistry.setHostBridge({ kind: 'web', dragMode: 'attribute' });
+      const opened: string[] = [];
+      const initialPanels: Panel[] = [
+        { id: 'app-root', title: 'App', type: 'app-frame', zone: 'center', variant: 'app-frame' },
+        { id: 'p-dock', parentId: 'app-root', title: 'Docked', type: 'notes', zone: 'center', variant: 'core' },
+        { id: 'p-dial', parentId: 'app-root', title: 'Radial', type: 'notes', zone: 'left', variant: 'standard', state: { allowInWindowFloat: true } },
+      ];
+      const ctrl = new WorkspaceController({ initialPanels, floatingMode: 'native-window', history: false });
+      ctrl.setInMemoryPopoutHandler({
+        openPopout: async (panel) => {
+          opened.push(panel.id);
+          return true;
+        },
+      });
+
+      assert(ctrl.floatPanel('p-dock') === true, 'floatPanel succeeds in native-window mode');
+      await new Promise((r) => setTimeout(r, 10));
+      assert(opened.includes('p-dock'), 'Standard float routes directly to native popout in native-window mode');
+
+      assert(ctrl.floatPanel('p-dial') === true, 'allowInWindowFloat panel floats locally');
+      assert(ctrl.getState().panels.find((p) => p.id === 'p-dial')?.zone === 'floating', 'allowInWindowFloat keeps zone floating');
+      ctrl.destroy();
+    } finally {
+      globalPlatformRegistry.setHostBridge(prevBridge);
+    }
+  });
+
+  await it('popoutFloatingBehavior route-to-main floats panel back to Main and closes empty popout', async () => {
+    const prevBridge = globalPlatformRegistry.getHostBridge();
+    try {
+      globalPlatformRegistry.setHostBridge({ kind: 'web', dragMode: 'attribute' });
+      const closed: string[] = [];
+      const initialPanels: Panel[] = [
+        { id: 'app-root', title: 'App', type: 'app-frame', zone: 'center', variant: 'app-frame' },
+        { id: 'p-1', parentId: 'app-root', title: 'Panel 1', type: 'notes', zone: 'center', variant: 'core' },
+      ];
+      const ctrl = new WorkspaceController({ initialPanels, popoutFloatingBehavior: 'route-to-main', history: false });
+      ctrl.setInMemoryPopoutHandler({
+        openPopout: async () => true,
+        closePopout: (id) => closed.push(id),
+      });
+
+      await ctrl.popoutPanel('p-1');
+      assert(ctrl.floatPanel('p-1') === true, 'floatPanel inside popout executes route-to-main');
+      const p1 = ctrl.getState().panels.find((p) => p.id === 'p-1');
+      assert(p1?.zone === 'floating' && !p1.state?.popoutWindowId, 'Panel becomes Main floating panel without popout marker');
+      assert(closed.includes('awe-popout-p-1'), 'Empty popout closes automatically after route-to-main float');
+      ctrl.destroy();
+    } finally {
+      globalPlatformRegistry.setHostBridge(prevBridge);
+    }
   });
 }
 

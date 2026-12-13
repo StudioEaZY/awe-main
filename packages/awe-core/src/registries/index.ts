@@ -9,3 +9,4 @@ export * from './ActionTargetRegistry';
 export * from './CommandAdapters';
 export * from './defaultCommands';
 export * from './commandUtils';
+export * from './DynamicContentEngine';

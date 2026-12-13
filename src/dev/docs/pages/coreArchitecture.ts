@@ -12,9 +12,18 @@ export const CORE_ARCHITECTURE_PAGES: DocPage[] = [
 
 AWE separates **spatial containers and layout physics** from **application UI controls**:
 
-- **\`@awe/core\`**: 100% pure TypeScript engine (\`SeamGrid\`, \`WorkspaceController\`, \`ShapeRegistry\` + \`CIRCLE_SHAPE_ADAPTER\` + \`circleMath\`, \`InterleavedHistoryCoordinator\`, \`createTauriHostBridge\`, \`PopoutChannel\`). Zero React, DOM, Tailwind, or Lucide imports.
-- **\`@awe/dom\`**: Imperative Light-DOM container engine (\`mountAweWorkspace\`, \`AppFrameView\`, \`SeamGridView\`, \`PanelContainerView\`, \`PanelBodyPool\`, \`FloatingWindowView\`, \`PopoutHostController\`, \`KeyboardDispatcher\`) and flat \`@layer awe\` CSS (\`awe.css\`) themed via \`--awe-*\` CSS custom properties.
-- **\`@awe/react\` & \`@awe/svelte\`**: Thin portal/mount bridges mounting React or Svelte components into persistent \`bodyEl\` containers with zero remounts across dock, tab, and float transitions.
+- **\`@awe/core\`**: 100% pure TypeScript engine (\`SeamGrid\`, \`projectFullscreenSeamGrid\`, \`WorkspaceController\`, \`DynamicSignalStore\` / \`DynamicProfileRegistry\` + opt-in profile factories, \`ShapeRegistry\` + \`CIRCLE_SHAPE_ADAPTER\` + \`circleMath\`, \`InterleavedHistoryCoordinator\`, \`createTauriHostBridge\`, \`PopoutChannel\`). Zero React, DOM, Tailwind, or Lucide imports.
+- **\`@awe/dom\`**: Imperative Light-DOM container engine (\`mountAweWorkspace\`, \`AppFrameView\`, \`SeamGridView\`, \`PanelContainerView\`, \`PanelBodyPool\`, \`FloatingWindowView\`, \`SameOriginPopoutManager\`, \`PopoutHostController\`, \`KeyboardDispatcher\`) and flat \`@layer awe\` CSS (\`awe.css\`) themed via \`--awe-*\` CSS custom properties.
+- **\`@awe/react\` & \`@awe/svelte\`**: Thin portal/mount bridges mounting React or Svelte components into persistent \`bodyEl\` containers with zero remounts across dock, tab, float, and live browser popout transitions.
+
+## Chromeless Independent Windows, Cross-Window Docking & Floating Policy
+
+- **Chromeless Popouts**: Browser workspaces promote \`isPopoutRoot\` \`SeamGrid\` roots via \`SameOriginPopoutManager\` without remounts; Tauri workspaces boot \`PopoutHostController\` with \`windowChrome: 'none'\` and zero duplicate chrome or Dock Back buttons.
+- **Bidirectional Cross-Window Docking**: Dragging across \`Main <-> Popout <-> Popout\` runs live \`SeamGrid\` & tab-strip hit-testing inside the hovered window and auto-closes emptied popouts.
+- **Close & Floating Policies**: \`popoutCloseBehavior\` (\`'return' | 'close'\`), \`popoutFloatingBehavior\` (\`'route-to-main' | 'popout-new-window' | 'local'\`), and \`floatingMode\` (\`'auto' | 'in-window' | 'native-window'\` on Tauri desktop).
+- **Non-Destructive Fullscreen**: \`projectFullscreenSeamGrid\` suppresses non-target docked panels strictly inside \`AppFrame\`, keeps docked \`visibleInFocusMode: true\` panels and floating panels (unless \`visibleInFocusMode === false\`) visible, and restores exact layout weights.
+- **Fixed Axis Locks**: \`panel.state.fixedWidth\` / \`fixedHeight\` lock matching \`SeamGrid\` tracks and floating resize edges per axis.
+- **Dynamic Standard Profiles**: \`DynamicSignalStore\` + \`evaluateDynamicProfile\` drive conditional standard panels from ordered \`if / else if\` signal rules with zero baked-in domain baggage.
 
 ## Starter Chrome vs. Full Slot Customization
 

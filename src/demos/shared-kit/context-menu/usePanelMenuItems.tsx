@@ -1,10 +1,12 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
+import { globalDynamicProfileRegistry } from '../../../../packages/awe-core/src/registries/DynamicContentEngine';
 import { Panel, PanelVariant } from '../../../toolkit/types';
 import { TabManager } from '../../../toolkit/TabManager';
 import { globalPanelRegistry } from '../../../toolkit/PanelRegistry';
 import { globalHeaderRegistry } from '../headers/HeaderRegistry';
 import { globalContextMenuRegistry } from '../ContextMenuRegistry';
-import { ContextMenuActions, MenuItemDef, PanelDynamicProfileDef } from './types';
+import { deletePanelPreset, listPanelPresets, savePanelPreset } from '../persistence/PanelPresetStore';
+import { ContextMenuActions, MenuItemDef } from './types';
 
 export interface UsePanelMenuItemsParams {
   panel: Panel;
@@ -16,9 +18,9 @@ export interface UsePanelMenuItemsParams {
 
 /**
  * usePanelMenuItems
- * Specification-aligned hook for assembling the universal desktop context menu structure.
- * Purely generic and role-aware: supports Core, Standard, and Group Window panels across
- * all desktop domains (scientific simulations, financial terminals, IDEs, CAD, and game HUDs).
+ * Role-aware context menu builder for Core, Standard, and Group Window panels.
+ * Free of no-op stubs: every action maps cleanly to layout controls, presets,
+ * dynamic standard-panel profiles, contextual help, or registry management.
  */
 export function usePanelMenuItems({
   panel,
@@ -27,6 +29,7 @@ export function usePanelMenuItems({
   onCloseMenu,
   updatePanelState,
 }: UsePanelMenuItemsParams): MenuItemDef[] {
+  const [presetRev, setPresetRev] = useState(0);
   const isFloating = panel.zone === 'floating';
   const isCore = panel.variant === 'core';
   const isWindow = panel.variant === 'window';
@@ -35,13 +38,11 @@ export function usePanelMenuItems({
   const isFullScreen = Boolean(panel.isFullScreen);
   const isFixedW = Boolean(panel.state?.fixedWidth);
   const isFixedH = Boolean(panel.state?.fixedHeight);
-  const isVisibleInFocus = Boolean(panel.state?.visibleInFocusMode);
+  const isVisibleInFocus = isFloating
+    ? panel.state?.visibleInFocusMode !== false
+    : Boolean(panel.state?.visibleInFocusMode);
   const currentOrientation = panel.state?.orientation || 'col';
-  const currentIconMode = panel.state?.iconMode || 'icon-only';
-  const currentIconSize = panel.state?.iconSize || 'mid';
-  const currentGridCols = panel.state?.gridColumns || 1;
 
-  // Detach / undock the active tab out of a multi-tab container into an independent floating window
   const handleUndockActiveTab = () => {
     const currentTabs = TabManager.getTabs(panel);
     if (currentTabs.length <= 1) return;
@@ -50,7 +51,6 @@ export function usePanelMenuItems({
     const activeTab = currentTabs.find((t: any) => t.id === activeTabId) || currentTabs[0];
     if (!activeTab) return;
 
-    // 1. Finalize source container with single-tab auto-resolve rules
     const finalized = TabManager.finalizePeeledStack(panel, activeTab.id);
     actions.onUpdatePanel?.(panel.id, {
       title: finalized.title,
@@ -59,7 +59,6 @@ export function usePanelMenuItems({
       state: finalized.state,
     });
 
-    // 2. Spawn detached tab as floating panel
     const initialPos = {
       x: Math.max(80, (panel.floatingPos?.x || 300) + 40),
       y: Math.max(80, (panel.floatingPos?.y || 200) + 40),
@@ -108,16 +107,13 @@ export function usePanelMenuItems({
     onCloseMenu();
   };
 
-  // -------------------------------------------------------------
-  // Specification-Aligned Menu Structure Definition
-  // -------------------------------------------------------------
   return useMemo<MenuItemDef[]>(() => {
     const items: MenuItemDef[] = [];
     const allTabs = TabManager.getTabs(panel);
     const isMultiTab = allTabs.length > 1;
     const currentActiveTab = allTabs.find((t) => t.id === TabManager.getActiveTabId(panel)) || allTabs[0];
 
-    // 1. Top Undock commands (Taking stacking and floating states into account)
+    // 1. Undock commands
     if (isMultiTab) {
       if (!isFloating) {
         items.push(
@@ -151,88 +147,158 @@ export function usePanelMenuItems({
       });
     }
 
-    // 2. Full-Screen / Focus Mode block (Core vs Standard)
-    if (isCore) {
-      items.push(
-        {
-          id: 'fullscreen-mode',
-          label: 'Full-Screen Mode',
-          icon: 'fullscreen',
-          shortcut: 'Ctrl+Tab',
-          section: 'FULL SCREEN',
-          onClick: () => actions.onToggleFullScreen?.(panel.id),
+    // 2. Non-destructive Full-Screen / Visibility / Popout block (all roles, with Window special treatment)
+    items.push(
+      {
+        id: 'fullscreen-mode',
+        label: isFullScreen
+          ? isWindow
+            ? 'Exit Full-Screen Window'
+            : 'Exit Full-Screen'
+          : isWindow
+            ? 'Full-Screen Window'
+            : 'Full-Screen Mode',
+        icon: isFullScreen ? 'unfullscreen' : 'fullscreen',
+        shortcut: 'Ctrl+Tab',
+        section: 'FULL SCREEN',
+        checked: isFullScreen,
+        onClick: () => actions.onToggleFullScreen?.(panel.id),
+      },
+      {
+        id: 'visible-fullscreen',
+        label: 'Visible in Full-Screen Mode',
+        checked: isVisibleInFocus,
+        onClick: () => {
+          const next = !isVisibleInFocus;
+          updatePanelState({ visibleInFocusMode: next });
         },
-        {
-          id: 'fullscreen-group',
-          label: 'Full-Screen (Group) Mode',
-          shortcut: 'Ctrl+Shift+Tab',
-          onClick: () => {
-            actions.onToggleFullScreen?.(panel.id);
-            actions.onLog?.('Full-Screen (Group) Mode activated.', 'info');
-          },
-        },
-        {
-          id: 'visible-fullscreen',
-          label: 'Visible in Full-Screen Mode',
-          checked: isVisibleInFocus,
-          onClick: () => updatePanelState({ visibleInFocusMode: !isVisibleInFocus }),
-        },
-        ...(actions.onRestore || actions.isPopout || panel.state?.isPopout
-          ? [
-              {
-                id: 'restore',
-                label: 'Restore to Main Window',
-                icon: 'undock',
-                shortcut: 'Ctrl+Shift+R',
-                dividerAfter: true,
-                onClick: () => actions.onRestore?.(panel.id),
-              },
-            ]
-          : actions.onPopout
+      },
+      ...(actions.onRestore || actions.isPopout || panel.state?.isPopout
+        ? [
+            {
+              id: 'restore',
+              label: 'Restore to Main Window',
+              icon: 'undock',
+              shortcut: 'Ctrl+Shift+R',
+              dividerAfter: true,
+              onClick: () => actions.onRestore?.(panel.id),
+            },
+          ]
+        : actions.onPopout
           ? [
               {
                 id: 'popout',
-                label: 'Independent Window',
+                label: 'Pop Out to Window',
                 icon: 'popout',
                 dividerAfter: true,
                 onClick: () => actions.onPopout?.(panel.id),
               },
             ]
           : [])
-      );
-    } else {
-      items.push({
-        id: 'visible-fullscreen',
-        label: 'Visible in Full-Screen Mode',
-        checked: isVisibleInFocus,
-        onClick: () => updatePanelState({ visibleInFocusMode: !isVisibleInFocus }),
-      });
+    );
 
-      /* Dynamic profile switcher: allows panel body or workspace profile to switch dynamically
-         when configured by host application via panel.state.availableProfiles */
-      const dynamicProfiles: PanelDynamicProfileDef[] = panel.state?.availableProfiles || panel.state?.dynamicProfiles;
-      if (Array.isArray(dynamicProfiles) && dynamicProfiles.length > 0) {
+    // 3. Standard-only Dynamic Reactive Profile selector
+    if (isStandard) {
+      const profiles = globalDynamicProfileRegistry.getAll();
+      if (profiles.length > 0) {
+        const activeDynId = panel.state?.dynamicProfileId as string | undefined;
         items.push({
-          id: 'dynamic-content',
+          id: 'dynamic-profile-submenu',
           label: 'Dynamic Profile',
-          subitems: dynamicProfiles.map((p) => ({
-            id: `dyn-profile-${p.id}`,
-            label: p.label,
-            checked: panel.state?.dynamicProfile === p.id,
-            onClick: () => updatePanelState({ dynamicProfile: p.id }),
-          })),
+          icon: 'sliders',
           dividerAfter: true,
+          subitems: [
+            {
+              id: 'dyn-profile-none',
+              label: 'None (Static)',
+              checked: !activeDynId,
+              onClick: () => updatePanelState({ dynamicProfileId: undefined }),
+            },
+            ...profiles.map((prof) => ({
+              id: `dyn-profile-${prof.id}`,
+              label: prof.label,
+              checked: activeDynId === prof.id,
+              onClick: () => {
+                updatePanelState({ dynamicProfileId: prof.id });
+                actions.onLog?.(`Bound "${panel.title}" to dynamic profile "${prof.label}".`, 'success');
+              },
+            })),
+          ],
         });
       }
     }
 
-    // 3. ADD section
+    // 4. ADD & PANEL PRESETS section
+    const savedPresets = listPanelPresets();
+    const loadSubitems: MenuItemDef[] =
+      savedPresets.length === 0
+        ? [
+            {
+              id: 'no-presets',
+              label: 'No saved presets yet',
+              disabled: true,
+            },
+          ]
+        : savedPresets.flatMap((preset): MenuItemDef[] => {
+            const sub: MenuItemDef[] = [
+              {
+                id: `preset-spawn-${preset.id}`,
+                label: 'Spawn New Panel',
+                icon: 'plus',
+                onClick: () => {
+                  actions.onCreatePanel?.({
+                    title: preset.name,
+                    type: preset.type,
+                    variant: preset.variant,
+                    headerVariant: preset.headerVariant,
+                    floatingPos: preset.floatingPos ? { ...preset.floatingPos, x: 180, y: 120 } : undefined,
+                    state: preset.state,
+                  });
+                  actions.onLog?.(`Spawned panel from preset "${preset.name}".`, 'success');
+                },
+              },
+            ];
+            if (isStandard && preset.type === panel.type) {
+              sub.push({
+                id: `preset-apply-${preset.id}`,
+                label: 'Apply to Current Panel',
+                icon: 'check',
+                onClick: () => {
+                  actions.onUpdatePanel?.(panel.id, {
+                    title: preset.name,
+                    headerVariant: preset.headerVariant ?? panel.headerVariant,
+                    state: { ...panel.state, ...preset.state },
+                  });
+                  actions.onLog?.(`Applied preset "${preset.name}" to "${panel.title}".`, 'success');
+                },
+              });
+            }
+            sub.push({
+              id: `preset-del-${preset.id}`,
+              label: 'Delete Preset',
+              icon: 'close',
+              danger: true,
+              onClick: () => {
+                deletePanelPreset(preset.id);
+                setPresetRev((r) => r + 1);
+                actions.onLog?.(`Deleted preset "${preset.name}".`, 'warn');
+              },
+            });
+            return [
+              {
+                id: `preset-${preset.id}`,
+                label: `${preset.name} (${preset.type})`,
+                subitems: sub,
+              },
+            ];
+          });
+
     items.push(
       {
         id: 'new-panel',
         label: 'New Panel',
         icon: 'plus',
-        section: 'ADD',
+        section: 'ADD & PRESETS',
         onClick: () => {
           actions.onCreatePanel?.({
             title: 'New Panel',
@@ -242,28 +308,9 @@ export function usePanelMenuItems({
         },
       },
       {
-        id: 'load-panel',
-        label: 'Load Panel...',
-        icon: 'folderOpen',
-        onClick: () => {
-          actions.onOpenRegistry?.();
-          actions.onLog?.('Browse panel registry to load panel.', 'info');
-        },
-      },
-      {
-        id: 'save-panel',
-        label: 'Save Panel as...',
-        icon: 'save',
-        onClick: () => {
-          const name = prompt('Save panel preset as:', panel.title);
-          if (name) actions.onLog?.(`Panel preset saved as "${name}".`, 'success');
-        },
-      },
-      {
         id: 'new-group-window',
         label: 'New Group Window',
         icon: 'group',
-        dividerAfter: true,
         onClick: () => {
           actions.onCreatePanel?.({
             title: 'Group Window',
@@ -271,52 +318,45 @@ export function usePanelMenuItems({
             variant: 'window',
           });
         },
-      }
-    );
-
-    // 4. EDIT section
-    items.push(
-      {
-        id: 'copy-panel-config',
-        label: 'Copy Panel Configuration',
-        icon: 'copy',
-        section: 'EDIT',
-        onClick: () => {
-          actions.onLog?.(`Copied configuration of "${panel.title}".`, 'info');
-        },
       },
       {
-        id: 'paste-panel-config',
-        label: 'Paste Panel Configuration',
-        icon: 'paste',
+        id: 'save-panel-preset',
+        label: 'Save Panel Preset...',
+        icon: 'save',
         onClick: () => {
-          actions.onLog?.(`Pasted panel configuration into "${panel.title}".`, 'success');
-        },
-      },
-      {
-        id: 'clear-panel',
-        label: 'Clear Panel Content',
-        icon: 'clear',
-        onClick: () => {
-          actions.onLog?.(`Panel content for "${panel.title}" cleared.`, 'warn');
-        },
-      },
-      {
-        id: 'rename',
-        label: 'Rename...',
-        icon: 'rename',
-        onClick: () => {
-          const nextTitle = prompt('Rename Panel:', panel.title);
-          if (nextTitle && nextTitle.trim()) {
-            actions.onUpdatePanel?.(panel.id, { title: nextTitle.trim() });
+          const name = prompt('Save panel preset as:', panel.title);
+          if (name && name.trim()) {
+            const saved = savePanelPreset(name, panel);
+            setPresetRev((r) => r + 1);
+            actions.onLog?.(`Saved preset "${saved.name}".`, 'success');
           }
         },
+      },
+      {
+        id: 'load-panel-preset',
+        label: `Load Panel Preset (${savedPresets.length})`,
+        icon: 'folderOpen',
+        dividerAfter: true,
+        subitems: loadSubitems,
       }
     );
 
-    // 5. Tabs Submenu
+    // 5. EDIT section (real Rename only)
+    items.push({
+      id: 'rename',
+      label: 'Rename...',
+      icon: 'rename',
+      section: 'EDIT',
+      onClick: () => {
+        const nextTitle = prompt('Rename Panel:', panel.title);
+        if (nextTitle && nextTitle.trim()) {
+          actions.onUpdatePanel?.(panel.id, { title: nextTitle.trim() });
+        }
+      },
+    });
+
+    // 6. Tabs Submenu
     const hasTabs = Boolean(panel.state?.tabs && panel.state.tabs.length > 1);
-    const activeTabId = panel.state?.activeTabId || (panel.state?.tabs && panel.state.tabs[0]?.id) || panel.id;
 
     items.push({
       id: 'tabs-submenu',
@@ -335,7 +375,7 @@ export function usePanelMenuItems({
               isAutoStack: false,
             });
             actions.onLog?.(
-              `Panel "${panel.title}" ${nextIsTab ? 'converted to manual tab container (Header tab active)' : 'converted to regular panel'}.`,
+              `Panel "${panel.title}" ${nextIsTab ? 'converted to tab container' : 'converted to regular panel'}.`,
               'success'
             );
           },
@@ -345,14 +385,14 @@ export function usePanelMenuItems({
           label: 'Add New Tab to Stack',
           onClick: () => {
             const currentTabs = panel.state?.tabs || [
-              { id: panel.id, title: panel.title, type: panel.type, closable: true, state: panel.state }
+              { id: panel.id, title: panel.title, type: panel.type, closable: true, state: panel.state },
             ];
             const tabNumber = currentTabs.length + 1;
             const newTabName = prompt('New Tab Name:', `Tab ${tabNumber}`) || `Tab ${tabNumber}`;
             const newTabId = `tab-${Date.now()}`;
             const updatedTabs = [
               ...currentTabs,
-              { id: newTabId, title: newTabName.trim(), type: 'custom', closable: true }
+              { id: newTabId, title: newTabName.trim(), type: 'custom', closable: true },
             ];
             updatePanelState({
               isTab: true,
@@ -361,7 +401,7 @@ export function usePanelMenuItems({
               tabs: updatedTabs,
               activeTabId: newTabId,
             });
-            actions.onLog?.(`Added tab "${newTabName.trim()}" to "${panel.title}" (auto-stack).`, 'success');
+            actions.onLog?.(`Added tab "${newTabName.trim()}" to "${panel.title}".`, 'success');
           },
         },
         ...(hasTabs
@@ -401,7 +441,7 @@ export function usePanelMenuItems({
       ],
     });
 
-    // 6. Handle Submenu (for Group Windows only: supports all 4 sides)
+    // 7. Handle Submenu (for Group Windows only)
     if (isWindow) {
       items.push({
         id: 'handle-submenu',
@@ -435,122 +475,8 @@ export function usePanelMenuItems({
       });
     }
 
-    // 7. Show Submenu
-    items.push({
-      id: 'show-submenu',
-      label: 'Show',
-      subitems: [
-        {
-          id: 'show-icon-only',
-          label: 'Icon only',
-          checked: currentIconMode === 'icon-only',
-          onClick: () => updatePanelState({ iconMode: 'icon-only' }),
-        },
-        {
-          id: 'show-text',
-          label: 'Text (requires icon only)',
-          checked: currentIconMode === 'text',
-          onClick: () => updatePanelState({ iconMode: 'text' }),
-        },
-        {
-          id: 'show-text-below',
-          label: 'Text below icon',
-          checked: currentIconMode === 'text-below',
-          onClick: () => updatePanelState({ iconMode: 'text-below' }),
-        },
-      ],
-    });
-
-    // 8. Icon Size Submenu
-    items.push({
-      id: 'icon-size-submenu',
-      label: 'Icon Size',
-      subitems: [
-        {
-          id: 'icon-small',
-          label: 'Small',
-          checked: currentIconSize === 'small',
-          onClick: () => updatePanelState({ iconSize: 'small' }),
-        },
-        {
-          id: 'icon-mid',
-          label: 'Mid',
-          checked: currentIconSize === 'mid',
-          onClick: () => updatePanelState({ iconSize: 'mid' }),
-        },
-        {
-          id: 'icon-large',
-          label: 'Large',
-          checked: currentIconSize === 'large',
-          onClick: () => updatePanelState({ iconSize: 'large' }),
-        },
-        {
-          id: 'icon-default',
-          label: 'Default',
-          dividerAfter: true,
-          onClick: () => updatePanelState({ iconSize: 'mid' }),
-        },
-        {
-          id: 'icon-custom-slider',
-          label: 'Custom Size Slider',
-          customRender: (
-            <div className="flex items-center gap-2 pt-1 pb-1">
-              <span className="text-[10px] text-neutral-400">Scale:</span>
-              <input
-                type="range"
-                min="12"
-                max="48"
-                defaultValue="20"
-                className="w-full accent-sky-500 h-1 bg-neutral-700 rounded cursor-pointer"
-                onChange={(e) => updatePanelState({ customIconSize: Number(e.target.value) })}
-              />
-            </div>
-          ),
-        },
-      ],
-    });
-
-    // 9. Rows/Columns Submenu
-    items.push({
-      id: 'rows-cols-submenu',
-      label: 'Rows/Columns',
-      subitems: [
-        ...[1, 2, 3, 4, 5].map((num): MenuItemDef => ({
-          id: `grid-col-${num}`,
-          label: `${num} ${num === 1 ? 'Column' : 'Columns'}`,
-          checked: currentGridCols === num,
-          onClick: () => updatePanelState({ gridColumns: num }),
-        })),
-        {
-          id: 'grid-gap-slider',
-          label: 'Gap Spacing',
-          dividerAfter: true,
-          customRender: (
-            <div className="flex items-center gap-2 pt-1 pb-1">
-              <span className="text-[10px] text-neutral-400">Gap:</span>
-              <input
-                type="range"
-                min="0"
-                max="16"
-                defaultValue="4"
-                className="w-full accent-sky-500 h-1 bg-neutral-700 rounded cursor-pointer"
-                onChange={(e) => updatePanelState({ gridGap: Number(e.target.value) })}
-              />
-              <button
-                type="button"
-                onClick={() => updatePanelState({ gridGap: 4 })}
-                className="px-1.5 py-0.5 text-[9px] bg-neutral-700 hover:bg-neutral-600 rounded text-neutral-200"
-              >
-                Reset
-              </button>
-            </div>
-          ),
-        },
-      ],
-    });
-
-    // 10. Change Orientation & Orientation Lock (For Standard panels only)
-    if (!isCore && !isWindow) {
+    // 8. Change Orientation & Orientation Lock (Standard panels only)
+    if (isStandard) {
       const isOrientationLocked = Boolean(panel.state?.lockOrientation);
       items.push(
         {
@@ -584,28 +510,32 @@ export function usePanelMenuItems({
       );
     }
 
-    // 11. Lock Width / Lock Height (floating, core, or window)
-    if (isFloating || isCore || isWindow) {
-      items.push(
-        {
-          id: 'lock-width',
-          label: 'Fixed Width',
-          icon: isFixedW ? 'lock' : 'unlock',
-          checked: isFixedW,
-          onClick: () => updatePanelState({ fixedWidth: !isFixedW }),
-        },
-        {
-          id: 'lock-height',
-          label: 'Fixed Height',
-          icon: isFixedH ? 'lock' : 'unlock',
-          checked: isFixedH,
-          dividerAfter: true,
-          onClick: () => updatePanelState({ fixedHeight: !isFixedH }),
-        }
-      );
-    }
+    // 9. Fixed Width / Fixed Height (enforced on both floating AND docked panels)
+    items.push(
+      {
+        id: 'lock-width',
+        label: 'Fixed Width',
+        icon: isFixedW ? 'lock' : 'unlock',
+        checked: isFixedW,
+        onClick: () =>
+          updatePanelState(
+            isFixedW ? { fixedWidth: false, fixedWidthPx: undefined } : { fixedWidth: true }
+          ),
+      },
+      {
+        id: 'lock-height',
+        label: 'Fixed Height',
+        icon: isFixedH ? 'lock' : 'unlock',
+        checked: isFixedH,
+        dividerAfter: true,
+        onClick: () =>
+          updatePanelState(
+            isFixedH ? { fixedHeight: false, fixedHeightPx: undefined } : { fixedHeight: true }
+          ),
+      }
+    );
 
-    // 12. Minimize / Deep Collapse / Maximize
+    // 10. Collapse & Deep Collapse
     items.push(
       {
         id: 'toggle-fold',
@@ -619,34 +549,12 @@ export function usePanelMenuItems({
         label: panel.state?.isDeepCollapsed ? 'Restore from Deep Rail' : 'Deep Collapse (2×∞ Rail)',
         shortcut: 'Alt+Shift+Z',
         icon: panel.state?.isDeepCollapsed ? 'unfold' : 'minimize',
+        dividerAfter: true,
         onClick: () => actions.onToggleCollapse?.(panel.id, { deep: true }),
-      },
-      {
-        id: 'toggle-maximize',
-        label: isFullScreen ? 'Restore Window' : 'Maximize',
-        icon: 'fullscreen',
-        onClick: () => actions.onToggleFullScreen?.(panel.id),
       }
     );
 
-    // 13. Customize Palette / Registry Manager
-    items.push({
-      id: 'customize-palette',
-      label: 'Customize Panel...',
-      icon: 'sliders',
-      dividerAfter: true,
-      onClick: () => {
-        if (actions.onOpenRegistryManager) {
-          actions.onOpenRegistryManager();
-        } else if (actions.onOpenRegistry) {
-          actions.onOpenRegistry();
-        } else {
-          actions.onLog?.('Opened central Registry Manager & Panel Customizer.', 'info');
-        }
-      },
-    });
-
-    // 14. Registry Manager, Reset Layout, Help & Close
+    // 11. Registry Manager, Reset Layout, Contextual Help & Close
     items.push(
       {
         id: 'registry-manager',
@@ -673,17 +581,18 @@ export function usePanelMenuItems({
             actions.onLog?.('Reset layout requested.', 'warn');
           }
         },
-      }
-    );
-
-    items.push(
+      },
       {
         id: 'help',
         label: 'Show Help',
         icon: 'help',
         shortcut: 'Ctrl+F1',
         onClick: () => {
-          actions.onLog?.(`Help reference for "${panel.title}" opened.`, 'info');
+          if (actions.onHelp) {
+            actions.onHelp(panel);
+          } else {
+            actions.onLog?.(`No contextual help handler registered for "${panel.title}".`, 'info');
+          }
         },
       },
       {
@@ -696,7 +605,7 @@ export function usePanelMenuItems({
       }
     );
 
-    // 15. Registered global context menu items & custom items injection
+    // 12. Registered global context menu items & custom app items
     const registeredItems = globalContextMenuRegistry.getProvidedItems(panel);
     if (registeredItems && registeredItems.length > 0) {
       items.push(...(registeredItems as MenuItemDef[]));
@@ -712,15 +621,14 @@ export function usePanelMenuItems({
     isFloating,
     isCore,
     isWindow,
+    isStandard,
     isCollapsed,
     isFullScreen,
     isFixedW,
     isFixedH,
     isVisibleInFocus,
     currentOrientation,
-    currentIconMode,
-    currentIconSize,
-    currentGridCols,
+    presetRev,
     customItems,
     actions,
   ]);

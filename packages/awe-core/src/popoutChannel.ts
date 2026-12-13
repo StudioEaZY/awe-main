@@ -29,6 +29,9 @@ export type CrossWindowEvent =
       panelTitle: string;
       screenX: number;
       screenY: number;
+      sourceWindowId?: string;
+      panel?: any;
+      children?: any[];
       state?: any;
     }
   | {
@@ -36,6 +39,10 @@ export type CrossWindowEvent =
       panelId: string;
       screenX: number;
       screenY: number;
+      sourceWindowId?: string;
+      targetWindowId?: string;
+      panel?: any;
+      children?: any[];
     }
   | {
       type: 'CROSS_DOCK_DRAG_END';
@@ -43,11 +50,21 @@ export type CrossWindowEvent =
       screenX: number;
       screenY: number;
       drop: boolean;
+      sourceWindowId?: string;
+      targetWindowId?: string;
+    }
+  | {
+      type: 'CROSS_DOCK_COMMIT_ACK';
+      panelId: string;
+      sourceWindowId: string;
+      targetWindowId: string;
+      accepted: boolean;
     }
   | {
       type: 'CROSS_DOCK_TARGET_HIGHLIGHT';
       panelId: string;
       zone: ZoneType | null;
+      targetWindowId?: string;
       inwardTargetId?: string;
       inwardPosition?: 'top' | 'bottom' | 'left' | 'right' | 'center' | null;
     }

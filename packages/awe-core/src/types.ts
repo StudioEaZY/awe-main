@@ -63,6 +63,10 @@ export interface PanelDescriptor extends CorePanelDescriptor {
 
 export type Panel = PanelDescriptor;
 
+export type PopoutCloseBehavior = 'return' | 'close';
+export type FloatingMode = 'auto' | 'in-window' | 'native-window';
+export type PopoutFloatingBehavior = 'route-to-main' | 'popout-new-window' | 'local';
+
 export interface Layout {
   id: string;
   name: string;

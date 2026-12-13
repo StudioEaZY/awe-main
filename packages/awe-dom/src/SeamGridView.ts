@@ -227,7 +227,9 @@ export class SeamGridView {
     const abort = new AbortController();
     this.activeDragAbort = abort;
 
-    const rootEl = document.documentElement;
+    const doc = this.el.ownerDocument;
+    const win = doc.defaultView ?? window;
+    const rootEl = doc.documentElement;
     rootEl.dataset.aweResizing = 'true';
     this.controller.beginGesture('Resize Seam Track');
 
@@ -264,9 +266,9 @@ export class SeamGridView {
       this.controller.commitGesture();
     };
 
-    window.addEventListener('pointermove', onMove, { signal: abort.signal });
-    window.addEventListener('pointerup', finish, { signal: abort.signal });
-    window.addEventListener('pointercancel', finish, { signal: abort.signal });
+    win.addEventListener('pointermove', onMove, { signal: abort.signal });
+    win.addEventListener('pointerup', finish, { signal: abort.signal });
+    win.addEventListener('pointercancel', finish, { signal: abort.signal });
   }
 
   public destroy(): void {

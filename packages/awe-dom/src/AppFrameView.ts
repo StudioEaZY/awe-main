@@ -12,7 +12,7 @@ import {
 } from '@awe/core';
 import { AWE_DOM_ICONS } from './icons';
 
-export type WindowChromeMode = 'auto' | 'custom' | 'native' | 'embedded';
+export type WindowChromeMode = 'auto' | 'custom' | 'native' | 'embedded' | 'none';
 
 export interface AppFrameSlots {
   readonly titlebar?: AweContentRenderer | AweRendererFactory;
@@ -26,7 +26,6 @@ export interface AppFrameViewOptions {
   readonly title?: string;
   readonly windowChrome?: WindowChromeMode;
   readonly slots?: AppFrameSlots;
-  readonly onPopoutRestore?: () => void;
 }
 
 /**
@@ -44,7 +43,6 @@ export class AppFrameView {
   private titleText: string;
   private windowChrome: WindowChromeMode;
   private readonly slots?: AppFrameSlots;
-  private readonly onPopoutRestore?: () => void;
   private readonly abort = new AbortController();
 
   private platformUnsub: (() => void) | null = null;
@@ -60,7 +58,6 @@ export class AppFrameView {
     this.titleText = options.title || 'AWE Workspace';
     this.windowChrome = options.windowChrome ?? 'auto';
     this.slots = options.slots;
-    this.onPopoutRestore = options.onPopoutRestore;
 
     this.el = document.createElement('div');
     this.el.className = 'awe-app-frame';
@@ -115,7 +112,7 @@ export class AppFrameView {
     this.render();
   }
 
-  public resolveChromeMode(): 'custom' | 'native' | 'embedded' {
+  public resolveChromeMode(): 'custom' | 'native' | 'embedded' | 'none' {
     if (this.windowChrome !== 'auto') return this.windowChrome;
     const hasNativeBridgeControls = Boolean(
       this.hostBridge.hasNativeWindowControls ||
@@ -149,7 +146,7 @@ export class AppFrameView {
       controller: this.controller,
     };
 
-    if (mode === 'native') {
+    if (mode === 'native' || mode === 'none') {
       this.titlebarEl.style.display = 'none';
     } else {
       this.titlebarEl.style.display = 'flex';
@@ -177,7 +174,7 @@ export class AppFrameView {
       }
     }
 
-    if (this.slots?.menuBar) {
+    if (mode !== 'none' && this.slots?.menuBar) {
       this.menuBarEl.style.display = 'flex';
       if (!this.mountedMenuBarSlot) {
         this.menuBarEl.replaceChildren();
@@ -210,31 +207,16 @@ export class AppFrameView {
 
     const controlsEl = this.createWindowControls(isMac, ctx);
 
-    const makeRestoreBtn = () => {
-      if (!this.onPopoutRestore) return null;
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'awe-popout-restore-btn';
-      btn.innerHTML = `${AWE_DOM_ICONS.restore}<span>Dock Back</span>`;
-      btn.title = 'Dock Back to Main Window (Ctrl+Shift+R)';
-      btn.onclick = () => this.onPopoutRestore?.();
-      return btn;
-    };
-
-    const restoreBtn = makeRestoreBtn();
-
     if (isMac) {
       leftEl.appendChild(controlsEl);
       const centerEl = document.createElement('div');
       centerEl.className = 'awe-app-titlebar-center';
       centerEl.appendChild(titleEl);
-      if (restoreBtn) rightEl.appendChild(restoreBtn);
       this.titlebarEl.append(leftEl, centerEl, rightEl);
     } else {
       const dot = document.createElement('span');
       dot.className = 'awe-app-dot';
       leftEl.append(dot, titleEl);
-      if (restoreBtn) rightEl.appendChild(restoreBtn);
       rightEl.appendChild(controlsEl);
       this.titlebarEl.append(leftEl, rightEl);
     }

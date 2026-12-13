@@ -19,6 +19,7 @@ import {
   createDefaultSeamGrid,
   deepCloneSeamGrids,
   hydrateSeamGridFromPanels,
+  projectFullscreenSeamGrid,
 } from './engine/seamGrid';
 import {
   SeamTrackCoords,
@@ -300,7 +301,7 @@ export function createSeamLayoutEngine(options: SeamLayoutEngineOptions = {}): L
       } = props;
 
       const variant = panel.variant || (panel.type === 'app-frame' ? 'app-frame' : 'standard');
-      const grid =
+      const baseGrid =
         engine.getSeamGrid(containerId) ??
         panel.seamGrid ??
         (childPanels.length > 0
@@ -309,6 +310,15 @@ export function createSeamLayoutEngine(options: SeamLayoutEngineOptions = {}): L
               hideOriginalContent,
             })
           : createDefaultSeamGrid(variant, { hasSubheaderRow }));
+
+      const panelList = panels as Panel[];
+      const fsPanel = panelList.find((p) => p.isFullScreen);
+      let grid = baseGrid;
+      if (fsPanel && fsPanel.zone !== 'floating') {
+        const panelsById = new Map<string, Panel>();
+        for (let i = 0; i < panelList.length; i++) panelsById.set(panelList[i].id, panelList[i]);
+        grid = projectFullscreenSeamGrid(baseGrid, panelsById, fsPanel.id);
+      }
 
       return (
         <SeamGridRenderer

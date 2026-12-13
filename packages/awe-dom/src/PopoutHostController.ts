@@ -90,8 +90,9 @@ export class PopoutHostController {
       initialPanels,
       theme: resolvedTheme,
       appTitle: rootDocked.title,
+      windowChrome: 'none',
+      appFrameHasSubheader: false,
       autoHandlePopout: false,
-      onPopoutRestore: () => this.restoreToMain(),
     });
 
     this.unsubController = this.mounted.controller.subscribe((st) => {
@@ -128,11 +129,19 @@ export class PopoutHostController {
     });
 
     window.addEventListener(
-      'keydown',
-      (e: KeyboardEvent) => {
-        if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'r') {
-          e.preventDefault();
-          this.restoreToMain();
+      'beforeunload',
+      () => {
+        if (this.mounted.controller.getState().popoutCloseBehavior === 'return') {
+          const live = this.mounted.controller
+            .getState()
+            .panels.filter((p) => !isProtectedAppFramePanel(p));
+          if (live.length > 0) {
+            this.restoreToMain();
+          }
+        } else {
+          try {
+            window.localStorage?.removeItem(`awe_popout_panel_${this.panelId}`);
+          } catch {}
         }
       },
       { signal: this.abort.signal }

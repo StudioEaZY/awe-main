@@ -5,23 +5,31 @@ import esbuild from 'esbuild';
 
 const ROOT = process.cwd();
 const PACKAGES_DIR = path.join(ROOT, 'packages');
+const STAGE_ROOT = path.join(ROOT, '.tmp-pkg-stage');
 
-function cleanDist(pkgName: string) {
+function makeStageDir(pkgName: string) {
+  const stageDir = path.join(STAGE_ROOT, pkgName);
+  fs.rmSync(stageDir, { recursive: true, force: true });
+  fs.mkdirSync(stageDir, { recursive: true });
+  return stageDir;
+}
+
+function commitStageDir(pkgName: string, stageDir: string) {
   const distDir = path.join(PACKAGES_DIR, pkgName, 'dist');
   fs.rmSync(distDir, { recursive: true, force: true });
-  fs.mkdirSync(distDir, { recursive: true });
-  return distDir;
+  fs.cpSync(stageDir, distDir, { recursive: true });
 }
 
 async function main() {
   console.log('==> Building @awe/* workspace packages...');
 
-  const coreDist = cleanDist('awe-core');
-  const domDist = cleanDist('awe-dom');
-  const reactDist = cleanDist('awe-react');
-  const svelteDist = cleanDist('awe-svelte');
+  fs.rmSync(STAGE_ROOT, { recursive: true, force: true });
+  const coreStage = makeStageDir('awe-core');
+  const domStage = makeStageDir('awe-dom');
+  const reactStage = makeStageDir('awe-react');
+  const svelteStage = makeStageDir('awe-svelte');
 
-  // 1. Emit strict .d.ts declarations for all 4 packages
+  // 1. Emit strict .d.ts declarations into staging first (keeps existing dist/ intact during build)
   const dtsOut = path.join(ROOT, '.tmp-pkg-dts');
   fs.rmSync(dtsOut, { recursive: true, force: true });
 
@@ -30,19 +38,18 @@ async function main() {
     stdio: 'inherit',
   });
 
-  // Copy emitted declarations into each package's dist/
-  const mapDtsPkg = (pkg: string, distDir: string) => {
+  const mapDtsPkg = (pkg: string, stageDir: string) => {
     const pkgDtsRoot = path.join(dtsOut, pkg);
     if (!fs.existsSync(pkgDtsRoot)) return;
-    fs.cpSync(pkgDtsRoot, distDir, { recursive: true });
+    fs.cpSync(pkgDtsRoot, stageDir, { recursive: true });
   };
-  mapDtsPkg('awe-core', coreDist);
-  mapDtsPkg('awe-dom', domDist);
-  mapDtsPkg('awe-react', reactDist);
-  mapDtsPkg('awe-svelte', svelteDist);
+  mapDtsPkg('awe-core', coreStage);
+  mapDtsPkg('awe-dom', domStage);
+  mapDtsPkg('awe-react', reactStage);
+  mapDtsPkg('awe-svelte', svelteStage);
   fs.rmSync(dtsOut, { recursive: true, force: true });
 
-  // 2. Bundle ESM outputs via esbuild (peerDeps & @awe/* externalized cleanly)
+  // 2. Bundle ESM outputs via esbuild into staging
   const commonEsbuild: esbuild.BuildOptions = {
     bundle: true,
     format: 'esm',
@@ -59,7 +66,7 @@ async function main() {
       engine: path.join(PACKAGES_DIR, 'awe-core/engine.ts'),
       shapes: path.join(PACKAGES_DIR, 'awe-core/shapes.ts'),
     },
-    outdir: coreDist,
+    outdir: coreStage,
   });
 
   await esbuild.build({
@@ -67,14 +74,14 @@ async function main() {
     entryPoints: {
       index: path.join(PACKAGES_DIR, 'awe-dom/index.ts'),
     },
-    outdir: domDist,
+    outdir: domStage,
     external: ['@awe/core'],
   });
 
   // Copy flat pure Vanilla CSS (zero Tailwind, zero Preflight)
   fs.copyFileSync(
     path.join(PACKAGES_DIR, 'awe-dom/src/styles/awe.css'),
-    path.join(domDist, 'awe.css')
+    path.join(domStage, 'awe.css')
   );
 
   await esbuild.build({
@@ -82,7 +89,7 @@ async function main() {
     entryPoints: {
       index: path.join(PACKAGES_DIR, 'awe-react/index.ts'),
     },
-    outdir: reactDist,
+    outdir: reactStage,
     external: ['@awe/core', '@awe/dom', 'react', 'react-dom'],
   });
 
@@ -91,15 +98,22 @@ async function main() {
     entryPoints: {
       index: path.join(PACKAGES_DIR, 'awe-svelte/index.ts'),
     },
-    outdir: svelteDist,
+    outdir: svelteStage,
     external: ['@awe/core', '@awe/dom', 'svelte'],
   });
 
   // Copy AweWorkspace.svelte alongside dist
   fs.copyFileSync(
     path.join(PACKAGES_DIR, 'awe-svelte/src/AweWorkspace.svelte'),
-    path.join(svelteDist, 'AweWorkspace.svelte')
+    path.join(svelteStage, 'AweWorkspace.svelte')
   );
+
+  // 3. Swap staged builds into packages/*/dist atomically
+  commitStageDir('awe-core', coreStage);
+  commitStageDir('awe-dom', domStage);
+  commitStageDir('awe-react', reactStage);
+  commitStageDir('awe-svelte', svelteStage);
+  fs.rmSync(STAGE_ROOT, { recursive: true, force: true });
 
   console.log('✔ Built @awe/core, @awe/dom (including awe.css), @awe/react, and @awe/svelte cleanly.');
 }

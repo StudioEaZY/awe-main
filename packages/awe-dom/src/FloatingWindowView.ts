@@ -104,7 +104,11 @@ export class FloatingWindowView {
     const clipPath = useCustomShape ? resolveShapeClipPath(shapeAdapter, rect, panel.state?.shapeParams) : undefined;
     const disableEdges = Boolean(useCustomShape && shapeAdapter.disableStandardResizeEdges);
 
+    const fixedW = Boolean(panel.state?.fixedWidth);
+    const fixedH = Boolean(panel.state?.fixedHeight);
+
     this.el.dataset.customShape = useCustomShape ? 'true' : 'false';
+    this.el.dataset.fullscreen = panel.isFullScreen ? 'true' : 'false';
     this.el.style.transform = `translate3d(${pos.x}px, ${pos.y}px, 0)`;
     this.el.style.width = `${pos.width}px`;
     this.el.style.height = panel.isCollapsed ? 'auto' : `${pos.height}px`;
@@ -112,10 +116,15 @@ export class FloatingWindowView {
     this.el.style.clipPath = clipPath ?? '';
 
     for (const h of this.resizeHandles) {
-      h.style.display = panel.isCollapsed || disableEdges ? 'none' : '';
+      const dir = h.dataset.direction || '';
+      const blockedByFixed =
+        (fixedW && (dir === 'e' || dir === 'w' || dir.length === 2)) ||
+        (fixedH && (dir === 'n' || dir === 's' || dir.length === 2));
+      h.style.display = panel.isCollapsed || panel.isFullScreen || disableEdges || blockedByFixed ? 'none' : '';
     }
     for (const dot of this.cornerDots) {
-      dot.style.display = !panel.isCollapsed && disableEdges ? '' : 'none';
+      dot.style.display =
+        !panel.isCollapsed && !panel.isFullScreen && disableEdges && !fixedW && !fixedH ? '' : 'none';
     }
 
     this.containerView.update(panel, true, isFocused);
@@ -130,6 +139,8 @@ export class FloatingWindowView {
     const abort = new AbortController();
     this.activeAbort = abort;
 
+    const doc = this.el.ownerDocument;
+    const win = doc.defaultView ?? window;
     const pos = this.panel.floatingPos ?? { x: 140, y: 110, width: 340, height: 280, zIndex: 600 };
     const startX = downEv.clientX;
     const startY = downEv.clientY;
@@ -141,7 +152,7 @@ export class FloatingWindowView {
     let curY = initY;
 
     if (dragging) {
-      document.documentElement.dataset.aweDragging = 'true';
+      doc.documentElement.dataset.aweDragging = 'true';
       this.controller.beginGesture(`Move "${this.panel.title}"`);
     }
 
@@ -151,7 +162,7 @@ export class FloatingWindowView {
       if (!dragging) {
         if (!hasExceededTouchSlop(dx, dy, slop)) return;
         dragging = true;
-        document.documentElement.dataset.aweDragging = 'true';
+        doc.documentElement.dataset.aweDragging = 'true';
         this.controller.beginGesture(`Move "${this.panel.title}"`);
       }
       curX = Math.max(0, Math.round(initX + dx));
@@ -161,16 +172,16 @@ export class FloatingWindowView {
 
     const finish = () => {
       abort.abort();
-      delete document.documentElement.dataset.aweDragging;
+      delete doc.documentElement.dataset.aweDragging;
       if (dragging) {
         this.controller.moveFloatingPanel(this.panel.id, curX, curY, false);
         this.controller.commitGesture();
       }
     };
 
-    window.addEventListener('pointermove', onMove, { signal: abort.signal });
-    window.addEventListener('pointerup', finish, { signal: abort.signal });
-    window.addEventListener('pointercancel', finish, { signal: abort.signal });
+    win.addEventListener('pointermove', onMove, { signal: abort.signal });
+    win.addEventListener('pointerup', finish, { signal: abort.signal });
+    win.addEventListener('pointercancel', finish, { signal: abort.signal });
   }
 
   private startResize(direction: string, downEv: PointerEvent): void {
@@ -183,7 +194,11 @@ export class FloatingWindowView {
     const abort = new AbortController();
     this.activeAbort = abort;
 
+    const doc = this.el.ownerDocument;
+    const win = doc.defaultView ?? window;
     const pos = this.panel.floatingPos ?? { x: 140, y: 110, width: 340, height: 280, zIndex: 600 };
+    const fixedW = Boolean(this.panel.state?.fixedWidth);
+    const fixedH = Boolean(this.panel.state?.fixedHeight);
     const shapeAdapter = globalShapeRegistry.resolve(this.panel);
     const useCustomShape = globalShapeRegistry.shouldUseCustomShapeLayout(this.panel, true);
     const lockRatio = useCustomShape ? shapeAdapter.lockAspectRatio : undefined;
@@ -197,7 +212,7 @@ export class FloatingWindowView {
     let curW = pos.width;
     let curH = pos.height;
 
-    document.documentElement.dataset.aweResizing = 'true';
+    doc.documentElement.dataset.aweResizing = 'true';
     this.controller.beginGesture(`Resize "${this.panel.title}"`);
 
     const onMove = (ev: PointerEvent) => {
@@ -208,20 +223,24 @@ export class FloatingWindowView {
       let nextX = pos.x;
       let nextY = pos.y;
 
-      if (direction.includes('e')) nextW = Math.max(minW, pos.width + dx);
-      if (direction.includes('s')) nextH = Math.max(minH, pos.height + dy);
-      if (direction.includes('w')) {
-        const w = Math.max(minW, pos.width - dx);
-        nextX = pos.x + (pos.width - w);
-        nextW = w;
+      if (!fixedW) {
+        if (direction.includes('e')) nextW = Math.max(minW, pos.width + dx);
+        if (direction.includes('w')) {
+          const w = Math.max(minW, pos.width - dx);
+          nextX = pos.x + (pos.width - w);
+          nextW = w;
+        }
       }
-      if (direction.includes('n')) {
-        const h = Math.max(minH, pos.height - dy);
-        nextY = pos.y + (pos.height - h);
-        nextH = h;
+      if (!fixedH) {
+        if (direction.includes('s')) nextH = Math.max(minH, pos.height + dy);
+        if (direction.includes('n')) {
+          const h = Math.max(minH, pos.height - dy);
+          nextY = pos.y + (pos.height - h);
+          nextH = h;
+        }
       }
 
-      if (lockRatio && lockRatio > 0) {
+      if (lockRatio && lockRatio > 0 && !fixedW && !fixedH) {
         const size = Math.max(minW, Math.max(nextW, nextH * lockRatio));
         nextW = size;
         nextH = Math.round(size / lockRatio);
@@ -239,7 +258,7 @@ export class FloatingWindowView {
 
     const finish = () => {
       abort.abort();
-      delete document.documentElement.dataset.aweResizing;
+      delete doc.documentElement.dataset.aweResizing;
       this.controller.resizeFloatingPanel(
         this.panel.id,
         { x: curX, y: curY, width: curW, height: curH },
@@ -248,9 +267,9 @@ export class FloatingWindowView {
       this.controller.commitGesture();
     };
 
-    window.addEventListener('pointermove', onMove, { signal: abort.signal });
-    window.addEventListener('pointerup', finish, { signal: abort.signal });
-    window.addEventListener('pointercancel', finish, { signal: abort.signal });
+    win.addEventListener('pointermove', onMove, { signal: abort.signal });
+    win.addEventListener('pointerup', finish, { signal: abort.signal });
+    win.addEventListener('pointercancel', finish, { signal: abort.signal });
   }
 
   public destroy(): void {

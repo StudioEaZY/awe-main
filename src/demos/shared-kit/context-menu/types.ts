@@ -21,6 +21,7 @@ export interface ContextMenuActions {
   onOpenRegistry?: () => void;
   onOpenRegistryManager?: () => void;
   onResetLayout?: () => void;
+  onHelp?: (panel: Panel) => void;
   onLog?: (msg: string, type?: 'info' | 'success' | 'warn' | 'error') => void;
 }
 

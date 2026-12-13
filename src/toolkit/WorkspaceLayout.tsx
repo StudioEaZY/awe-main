@@ -230,8 +230,12 @@ export default function WorkspaceLayout({
     }));
   }, [props.focusedPanelId, props.panels, props.draggedPanel, zoningMode, workspaceContextValue.actions]);
 
-  const floatingPanels = props.panels.filter((p) => p.zone === 'floating');
-  const fullScreenPanel = props.panels.find(p => p.isFullScreen);
+  const fullScreenPanel = props.panels.find((p) => p.isFullScreen);
+  const floatingPanels = props.panels.filter(
+    (p) =>
+      p.zone === 'floating' &&
+      (!fullScreenPanel || p.id === fullScreenPanel.id || p.state?.visibleInFocusMode !== false)
+  );
   const appFrame = props.panels.find((p) => p.type === 'app-frame' || p.variant === 'app-frame');
   const rootPanels = appFrame
     ? [appFrame]
@@ -267,19 +271,6 @@ export default function WorkspaceLayout({
           data-awe-dragging={Boolean(props.draggedPanel)}
           style={{ display: 'flex', flexDirection: 'column', height: '100vh', width: '100vw', overflow: 'hidden', position: 'relative' }}
         >
-          {fullScreenPanel && (
-            <div className="absolute inset-0 z-[9000] bg-white dark:bg-[#151515] flex flex-col">
-              <PanelWrapper
-                panel={fullScreenPanel}
-                onUndock={props.onUndockPanel}
-                onPopout={props.onPopout}
-                onClose={props.onClosePanel}
-                onToggleFullScreen={props.onToggleFullScreen}
-                onToggleCollapse={props.onToggleCollapse}
-              />
-            </div>
-          )}
-
           {props.headerComponent}
 
           {CustomZoningComponent ? (

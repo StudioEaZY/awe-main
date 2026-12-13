@@ -1,14 +1,15 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import Demo1App from './demos/demo1-classic/Demo1App';
 import Demo3App from './demos/demo3-eazy/Demo3App';
 import { DevRoot } from './dev';
 import { useViewController } from './hooks/useViewController';
 import { TouchModeProvider, RadialHoldIndicator } from './demos/shared-kit/touch-mode';
 import { GlobalMenuBar } from './demos/shared-kit/platform';
-import { globalPlatformRegistry, PlatformConfig } from './toolkit/platform';
+import { globalPlatformRegistry, isPopoutWindow, PlatformConfig } from './toolkit';
 
 export default function App() {
   const [{ activeDemo }, { switchDemo }] = useViewController();
+  const inPopout = useMemo(() => isPopoutWindow(), []);
   const [platformConfig, setPlatformConfig] = useState<PlatformConfig>(() => 
     globalPlatformRegistry.getConfig()
   );
@@ -25,7 +26,7 @@ export default function App() {
     <TouchModeProvider>
       <div className="w-full h-full overflow-hidden flex flex-col relative bg-neutral-950">
         {/* 1. TOP-OF-SCREEN PERMANENT SYSTEM MENU BAR (macOS / System-Wide convention) */}
-        {isGlobalMenu && (
+        {!inPopout && isGlobalMenu && (
           <GlobalMenuBar 
             appTitle="AWE Studio" 
           />
@@ -42,7 +43,7 @@ export default function App() {
       <RadialHoldIndicator />
 
       {/* 3. 1-STOP-SHOP DEVELOPMENT SUITE (Single component, zero coupling with engine layers) */}
-      <DevRoot activeDemo={activeDemo} onSwitchDemo={switchDemo} />
+      {!inPopout && <DevRoot activeDemo={activeDemo} onSwitchDemo={switchDemo} />}
     </TouchModeProvider>
   );
 }

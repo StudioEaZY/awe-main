@@ -36,6 +36,7 @@ import CommentsPanel from '../panels/CommentsPanel';
 import SettingsPanel from '../panels/SettingsPanel';
 import QuickActionsPanel from '../panels/QuickActionsPanel';
 import EngineStatusPanel from '../panels/EngineStatusPanel';
+import DynamicCompanionPanel from '../panels/DynamicCompanionPanel';
 import RadialPalettePanel from '../panels/shared/RadialPalettePanel';
 import RegistryManagerWidget from '../panels/RegistryManagerPanel';
 
@@ -169,6 +170,7 @@ export function registerSharedPanels() {
           touchMode: true,
         },
       }),
+      definePanel({ type: 'dynamic-companion', title: 'Dynamic Companion', variant: 'standard', headerVariant: 'unified', component: DynamicCompanionPanel }),
       definePanel({ type: 'app-frame', title: 'App Frame', variant: 'app-frame', headerVariant: 'app-shell', component: AppFrame }),
       definePanel({ type: 'template-core', title: 'Empty (Core)', variant: 'core', headerVariant: 'default', component: TemplateCorePanel }),
       definePanel({ type: 'template-standard', title: 'Empty (Standard)', variant: 'standard', headerVariant: 'unified', component: TemplateStandardPanel }),
